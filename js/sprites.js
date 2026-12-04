@@ -239,21 +239,6 @@ export function drawWeapon(ctx, player, aim, weapon) {
   pixels(ctx, weapon.freezeDuration ? "#b2e7ff" : "#e44948", muzzleX, muzzleY, 2);
 }
 
-export function drawCrosshair(ctx, aim) {
-  const x = Math.round(aim.x);
-  const y = Math.round(aim.y);
-  const outline = "#0e1712";
-  const highlight = "#c8f4d2";
-  for (const offset of [-7, 4]) {
-    box(ctx, outline, x + offset - 1, y - 1, 6, 3);
-    box(ctx, outline, x - 1, y + offset - 1, 3, 6);
-    box(ctx, highlight, x + offset, y, 4, 1);
-    box(ctx, highlight, x, y + offset, 1, 4);
-  }
-  box(ctx, outline, x - 1, y - 1, 3, 3);
-  box(ctx, highlight, x, y, 1, 1);
-}
-
 function drawFurry(ctx, robot, time, friendly = false) {
   const x = Math.round(robot.x);
   const y = Math.round(robot.y);

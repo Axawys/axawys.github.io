@@ -1,6 +1,6 @@
 import { label } from "./pixel-font.js";
 import { box, line } from "./pixels.js";
-import { drawAlly, drawBlastZones, drawBurningRobot, drawCrosshair, drawCurrencyDrop, drawEffects, drawFrozenRobot, drawHandshake, drawPlayer, drawRobot, drawRobotTags, drawSupply, drawVisitor, drawWeapon } from "./sprites.js";
+import { drawAlly, drawBlastZones, drawBurningRobot, drawCurrencyDrop, drawEffects, drawFrozenRobot, drawHandshake, drawPlayer, drawRobot, drawRobotTags, drawSupply, drawVisitor, drawWeapon } from "./sprites.js";
 
 export const width = 1220;
 export const height = 966;
@@ -12,7 +12,7 @@ const entryDoor = { left: -6, right: 6, top: passage.top, bottom: passage.bottom
 const entryCenterX = (entryRoom.left + entryRoom.right) / 2;
 const entryDoorY = (entryDoor.top + entryDoor.bottom) / 2;
 const worldLeft = entryRoom.left - 8;
-const entranceDelay = 7000;
+const entranceDelay = 5000;
 const entryTextY = entryRoom.top + 58;
 const entryTextWidth = 156;
 const entryFont = "500 9px system-ui, sans-serif";
@@ -298,7 +298,7 @@ export function createRenderer(canvas, minimap, rules, systems) {
   }
 
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  function draw({ nearby, visited, note, action, time, touchAim }) {
+  function draw({ nearby, visited, note, action, time }) {
     const shake = reduceMotion.matches ? 0 : action.shake * 7;
     const offsetX = Math.round(Math.sin(time * 74) * shake);
     const offsetY = Math.round(Math.cos(time * 59) * shake);
@@ -382,7 +382,6 @@ export function createRenderer(canvas, minimap, rules, systems) {
     if (action.handshake?.started !== undefined) drawHandshake(context, action.handshake, time);
     drawEffects(context, action, time);
     drawRobotTags(context, action.robots, action.dead ? null : visiblePlayer, camera, weapon, action.allies, action.hostileRockets);
-    if (weapon && touchAim) drawCrosshair(context, action.aim);
     context.restore();
     drawMinimap(minimapContext, minimap.width, minimap.height, camera);
   }

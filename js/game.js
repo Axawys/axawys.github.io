@@ -555,8 +555,8 @@ function frame(time) {
     }
   }
   renderer.follow(elapsed, false, zoom);
-  const touchAim = updateAim();
-  if (!paused) action.update(elapsed, shootingPointer !== undefined, Boolean(shotRequest) || touchAim, frameElapsed);
+  const touchFiring = updateAim();
+  if (!paused) action.update(elapsed, shootingPointer !== undefined, Boolean(shotRequest) || touchFiring, frameElapsed);
   shotRequest = undefined;
   if (!action.state.armed) {
     stopShooting();
@@ -578,7 +578,7 @@ function frame(time) {
   }
   updateWeaponSlots();
   updateAllyTimers();
-  renderer.draw({ nearby, visited: terminal.visited, note, action: action.state, time: action.state.time, touchAim });
+  renderer.draw({ nearby, visited: terminal.visited, note, action: action.state, time: action.state.time });
   requestAnimationFrame(frame);
 }
 
