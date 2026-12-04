@@ -4,6 +4,7 @@ import { door, isWalkable, nearFree, player } from "./room.js";
 const visitDuration = 10;
 const handshakeDuration = 0.9;
 const elderLine = "Ну и зачем ты это сделал? Оно же работало";
+const hrLine = "Вы приняты на работу, постарайтесь выжить";
 
 function handshakePlaces(near) {
   for (const [dx, dy] of [[9, 0], [0, 9]]) {
@@ -19,6 +20,11 @@ export function createVisitors(state, { hitPlayer, onNotice, burst }) {
 
   function remove(visitor) {
     state.visitors.splice(state.visitors.indexOf(visitor), 1);
+  }
+
+  function greetAtEntrance() {
+    const start = nearFree(player.x + 58, player.y - 24, 6);
+    if (start) state.visitors.push({ ...start, kind: "hr", name: "HR", radius: 6, stride: 0, phase: "approach", labelUntil: 0 });
   }
 
   function call(kind, view) {
@@ -64,6 +70,26 @@ export function createVisitors(state, { hitPlayer, onNotice, burst }) {
   function follow(actor, target, elapsed, speed) {
     actor.facingX = target.x;
     if (pursue(actor, target, fieldFor(actor, target), speed * elapsed)) actor.stride += elapsed * 11;
+  }
+
+  function advanceHr(hr, elapsed) {
+    if (hr.phase === "approach") {
+      if (Math.hypot(hr.x - player.x, hr.y - player.y) <= 23 && clearPath(hr, player, 0)) {
+        hr.phase = "greet";
+        hr.stride = 0;
+        hr.labelUntil = state.time + 1.8;
+        onNotice(hr.name + " · " + hrLine);
+      } else {
+        const target = nearFree(player.x, player.y, hr.radius);
+        if (target) follow(hr, target, elapsed, 148);
+      }
+      return;
+    }
+    if (hr.phase === "greet") {
+      if (state.time < hr.labelUntil) return;
+      hr.phase = "door";
+    }
+    if (walkOut(hr, elapsed, 150)) remove(hr);
   }
 
   function advanceElder(elder, elapsed) {
@@ -198,9 +224,10 @@ export function createVisitors(state, { hitPlayer, onNotice, burst }) {
     advanceHandshake(elapsed);
     advanceChase(elapsed);
     for (const visitor of [...state.visitors]) {
-      if (visitor.phase !== "meeting" && visitor !== chase?.elder) advanceVisit(visitor, elapsed, sceneElapsed);
+      if (visitor.kind === "hr") advanceHr(visitor, elapsed);
+      else if (visitor.phase !== "meeting" && visitor !== chase?.elder) advanceVisit(visitor, elapsed, sceneElapsed);
     }
   }
 
-  return { call, update, damageFromGentoo, isFleeing: actor => chase?.furry === actor };
+  return { call, greetAtEntrance, update, damageFromGentoo, isFleeing: actor => chase?.furry === actor };
 }

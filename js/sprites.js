@@ -573,6 +573,25 @@ function drawElder(ctx, visitor, time, facingX, x, y, step, shaking) {
   if (striking) line(ctx, "#f3d5a7", tipX - side * 5, tipY - 4, tipX, tipY - 3);
 }
 
+function drawHr(ctx, x, y, step) {
+  box(ctx, "#d5a28b", x - 4, y - 7 - step, 3, 5);
+  box(ctx, "#d5a28b", x + 1, y - 7 + step, 3, 5);
+  box(ctx, "#292331", x - 5, y - 3 - step, 5, 3);
+  box(ctx, "#292331", x + 1, y - 3 + step, 5, 3);
+  box(ctx, "#49324d", x - 6, y - 13, 12, 7);
+  box(ctx, "#775478", x - 4, y - 12, 8, 5);
+  box(ctx, "#345e57", x - 7, y - 20, 14, 9);
+  box(ctx, "#508476", x - 5, y - 20, 10, 7);
+  box(ctx, "#e5d7ca", x - 2, y - 20, 4, 5);
+  box(ctx, "#d4b8db", x + 2, y - 17, 3, 2);
+  box(ctx, "#472f38", x - 6, y - 30, 12, 12);
+  box(ctx, "#744d50", x - 5, y - 31, 10, 3);
+  box(ctx, "#ecc4a6", x - 4, y - 27, 8, 8);
+  box(ctx, "#624048", x - 4, y - 28, 8, 2);
+  box(ctx, "#392c35", x - 2, y - 24, 1, 1);
+  box(ctx, "#392c35", x + 2, y - 24, 1, 1);
+}
+
 export function drawVisitor(ctx, visitor, time, player, handshake) {
   const x = Math.round(visitor.x);
   const y = Math.round(visitor.y);
@@ -582,6 +601,8 @@ export function drawVisitor(ctx, visitor, time, player, handshake) {
   if (visitor.kind === "elder") {
     const facingX = shaking ? handshake.linus.x : visitor.phase === "chase" ? visitor.facingX ?? player.x : player.x;
     drawElder(ctx, visitor, time, facingX, x, y, step, shaking);
+  } else if (visitor.kind === "hr") {
+    drawHr(ctx, x, y, step);
   } else {
     box(ctx, "#435c71", x - 5, y - 7 - step, 4, 7);
     box(ctx, "#3d5061", x + 1, y - 7 + step, 4, 7);
@@ -596,9 +617,9 @@ export function drawVisitor(ctx, visitor, time, player, handshake) {
   }
 
   if (Math.hypot(x - player.x, y - player.y) < 94 || time < visitor.labelUntil) {
-    const name = visitor.kind === "elder" ? "Старик  " + visitor.hp + " HP" : "Линус Торвальдс";
+    const name = visitor.kind === "elder" ? "Старик  " + visitor.hp + " HP" : visitor.name ?? "Линус Торвальдс";
     const half = Math.ceil(textWidth(name) / 2) + 4;
-    const abovePlayer = visitor.kind === "elder" && Math.abs(x - player.x) < half + 37;
+    const abovePlayer = visitor.kind !== "visitor" && Math.abs(x - player.x) < half + 37;
     const tagY = shaking ? Math.round(Math.max(handshake.elder.y, handshake.linus.y)) + (visitor.kind === "elder" ? 4 : 17)
       : abovePlayer ? Math.min(y - 40, Math.round(player.y) - 65) : y - 40;
     box(ctx, "#192921f5", x - half, tagY, half * 2, 11);

@@ -608,6 +608,6 @@ export function createAction(onNotice = () => {}, onCelebrated = () => {}, onPic
 
   return {
     state, opsec, trigger, startCelebration, update, activateTokenComputer, ammoOffer, buyAmmo, medkitOffer, buyMedkit,
-    cycleWeapon: arsenal.cycle, selectWeapon: arsenal.select,
+    greetAtEntrance: visitors.greetAtEntrance, cycleWeapon: arsenal.cycle, selectWeapon: arsenal.select,
   };
 }

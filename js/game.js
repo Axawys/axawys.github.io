@@ -557,7 +557,10 @@ function frame(time) {
   if (!paused) {
     const entranceEvent = updateEntrance(frameDuration);
     if (entranceEvent === "open") showNotice("Дверь внизу справа открылась. Пройдите в основной зал.");
-    else if (entranceEvent === "locked") showNotice("Дверь за вами заперлась.");
+    else if (entranceEvent === "locked") {
+      showNotice("Дверь за вами заперлась.");
+      action.greetAtEntrance();
+    }
   }
   renderer.follow(elapsed, false, zoom);
   const touchFiring = updateAim();
