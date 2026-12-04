@@ -1,11 +1,20 @@
 import { label } from "./pixel-font.js";
-import { box } from "./pixels.js";
+import { box, line } from "./pixels.js";
 import { drawAlly, drawBlastZones, drawBurningRobot, drawCurrencyDrop, drawEffects, drawFrozenRobot, drawHandshake, drawPlayer, drawRobot, drawRobotTags, drawSupply, drawVisitor, drawWeapon } from "./sprites.js";
 
 export const width = 1220;
 export const height = 966;
 const centerX = width / 2;
 const floor = { left: 15, right: width - 15, top: 49, bottom: height - 32 };
+const entryRoom = { left: -208, right: -8, top: 412, bottom: 924 };
+const passage = { left: entryRoom.right - 16, right: floor.left + 18, top: 480, bottom: 528 };
+const entryDoor = { left: -6, right: 6, top: passage.top, bottom: passage.bottom };
+const entryCenterX = (entryRoom.left + entryRoom.right) / 2;
+const entryCenterY = (entryDoor.top + entryDoor.bottom) / 2;
+const worldLeft = entryRoom.left - 8;
+const entranceDelay = 5000;
+let entranceTime = 0;
+export let entrancePhase = "waiting";
 const floorGrid = { x: 10, y: 41, tileWidth: 20, tileHeight: 19 };
 export const door = { x: centerX, y: floor.bottom - 9 };
 const breakAreaTop = 702;
@@ -16,10 +25,10 @@ const deskRows = [126, 270, 414, 558, 642];
 const screens = ["#80dbc1", "#b4a6e2", "#83bedc", "#91d7ad", "#e0bd84", "#8faadd"];
 export const stations = deskRows.flatMap(y => deskColumns.map(x => ({ x, y }))).map((position, index) => {
   const number = index + 1;
-  return { ...position, number, id: "PC-" + String(number).padStart(2, "0"), screen: screens[index % screens.length], hintSide: 1 };
+  return { ...position, number, id: "PC-" + String(number).padStart(2, "0"), screen: screens[index % screens.length] };
 });
 
-export const player = { ...playerStart, facing: "north", moving: false, stride: 0, hp: 100, maxHp: 100, armor: 0, maxArmor: 100, radius: 4 };
+export const player = { x: entryCenterX, y: entryCenterY, facing: "east", moving: false, stride: 0, hp: 100, maxHp: 100, armor: 0, maxArmor: 100, radius: 4 };
 export const noteSpots = [
   [573, 5], [655, 23], [566, 69], [654, 91], [610, -50], [608, 149],
 ].map(([x, offset]) => ({ x, y: breakAreaTop + offset, kind: "note" }));
@@ -147,14 +156,34 @@ const fixedLayers = [
     .map(prop => ({ depth: prop.box[3], draw: (ctx, time) => drawFurniture(ctx, prop, time) })),
 ];
 
+function inside(x, y, radius, bounds) {
+  return x - radius >= bounds.left && x + radius <= bounds.right
+    && y - radius >= bounds.top && y + radius <= bounds.bottom;
+}
+
+export function updateEntrance(elapsedMs) {
+  if (entrancePhase === "waiting") {
+    entranceTime += elapsedMs;
+    if (entranceTime >= entranceDelay) {
+      entrancePhase = "open";
+      return "open";
+    }
+  } else if (entrancePhase === "open" && player.x - player.radius >= floor.left) {
+    entrancePhase = "locked";
+    return "locked";
+  }
+}
+
 export function isWalkable(x, y, radius = 4, ignoredObstacle) {
-  return x - radius >= floor.left && x + radius <= floor.right
-    && y - radius >= floor.top && y + radius <= floor.bottom
-    && !obstacles.some(({ station, bounds }) => {
-      if (station?.offline || bounds === ignoredObstacle) return false;
-      const [left, top, right, bottom] = bounds;
-      return x + radius > left && x - radius < right && y + radius > top && y - radius < bottom;
-    });
+  if (entrancePhase === "locked" && x - radius < entryDoor.right) return false;
+  if (!inside(x, y, radius, floor) && !inside(x, y, radius, entryRoom) && !inside(x, y, radius, passage)) return false;
+  if (entrancePhase !== "open" && x + radius > entryDoor.left && x - radius < entryDoor.right
+    && y + radius > entryDoor.top && y - radius < entryDoor.bottom) return false;
+  return !obstacles.some(({ station, bounds }) => {
+    if (station?.offline || bounds === ignoredObstacle) return false;
+    const [left, top, right, bottom] = bounds;
+    return x + radius > left && x - radius < right && y + radius > top && y - radius < bottom;
+  });
 }
 
 export function nearFree(x, y, radius) {
@@ -191,39 +220,52 @@ export function movePlayer(dx, dy, elapsed) {
   if (player.moving) player.stride += elapsed;
 }
 
-export function nearestInteraction(notes) {
-  return notes.find(note => !note.station?.offline && Math.hypot(player.x - note.x, player.y - note.y) < 23)
-    ?? (!tokenComputer.offline && Math.abs(player.x - tokenComputer.x) <= 35
+export function nearestInteraction(note) {
+  if (Math.hypot(player.x - note.x, player.y - note.y) < 23) return note;
+  return (!tokenComputer.offline && Math.abs(player.x - tokenComputer.x) <= 35
       && player.y >= tokenComputer.y + 20 && player.y <= tokenComputer.y + 47 ? tokenComputer : undefined)
     ?? kiosks.find(kiosk => Math.abs(player.x - kiosk.x) <= 27 && player.y >= kiosk.y + 13 && player.y <= kiosk.y + 36)
     ?? stations.find(station => !station.offline && !station.busy && Math.abs(player.x - station.x) <= 29
     && player.y >= station.y + 20 && player.y <= station.y + 53);
 }
 
-export function createRenderer(canvas) {
+function followTarget(position, center, margin, minimum, maximum) {
+  const target = Math.max(center - margin, Math.min(center + margin, position));
+  return Math.max(minimum, Math.min(maximum, target));
+}
+
+export function createRenderer(canvas, minimap, rules) {
   const context = canvas.getContext("2d");
+  const minimapContext = minimap.getContext("2d");
   const backdrop = document.createElement("canvas");
-  backdrop.width = width;
+  backdrop.width = width - worldLeft;
   backdrop.height = height;
-  drawOffice(backdrop.getContext("2d"));
+  const backdropContext = backdrop.getContext("2d");
+  backdropContext.translate(-worldLeft, 0);
+  drawOffice(backdropContext);
+  drawEntryRoom(backdropContext, rules);
 
   const camera = { x: 0, y: 0, w: 0, h: 0 };
   let cssWidth = 0;
   let cssHeight = 0;
+  let previousZoom;
   let previousTargetX = 0;
   let previousTargetY = 0;
-  function follow(elapsed, snap) {
-    if (canvas.clientWidth !== cssWidth || canvas.clientHeight !== cssHeight) {
+  function follow(elapsed, snap, zoom = 1) {
+    if (canvas.clientWidth !== cssWidth || canvas.clientHeight !== cssHeight || zoom !== previousZoom) {
       cssWidth = canvas.clientWidth;
       cssHeight = canvas.clientHeight;
-      const scale = Math.max(2, Math.ceil(Math.max(cssWidth / 490, cssHeight / 460)));
+      previousZoom = zoom;
+      const baseScale = Math.max(2, Math.ceil(Math.max(cssWidth / 490, cssHeight / 460)));
+      const scale = baseScale * zoom;
       camera.w = canvas.width = Math.max(1, Math.round(cssWidth / scale));
       camera.h = canvas.height = Math.max(1, Math.round(cssHeight / scale));
       snap = true;
     }
-    const targetX = Math.max(0, Math.min(width - camera.w, player.x - camera.w / 2));
-    const targetY = Math.max(0, Math.min(height - camera.h, player.y - camera.h / 2 - 8));
-    if (snap) {
+    const deadZone = snap ? 0 : Math.max(0, 1 - zoom);
+    const targetX = followTarget(camera.x, player.x - camera.w / 2, camera.w * deadZone, worldLeft, width - camera.w);
+    const targetY = followTarget(camera.y, player.y - camera.h / 2 - 8, camera.h * deadZone, 0, height - camera.h);
+    if (snap || zoom < 1) {
       camera.x = targetX;
       camera.y = targetY;
     } else if (elapsed > 0) {
@@ -254,7 +296,7 @@ export function createRenderer(canvas) {
   }
 
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  function draw({ nearby, visited, notes, action, time }) {
+  function draw({ nearby, visited, note, action, time }) {
     const shake = reduceMotion.matches ? 0 : action.shake * 7;
     const offsetX = Math.round(Math.sin(time * 74) * shake);
     const offsetY = Math.round(Math.cos(time * 59) * shake);
@@ -276,7 +318,8 @@ export function createRenderer(canvas) {
     box(context, "#101915", 0, 0, camera.w, camera.h);
     context.save();
     context.translate(-left + offsetX, -top + offsetY);
-    context.drawImage(backdrop, 0, 0);
+    context.drawImage(backdrop, worldLeft, 0);
+    if (left < passage.right && left + camera.w > entryRoom.left) drawEntryDoor(context);
     if (action.pending.some(event => event.blast)) {
       context.save();
       context.beginPath();
@@ -294,9 +337,7 @@ export function createRenderer(canvas) {
         draw: () => drawDesk(context, station, station === nearby, visited.has(station.number), time * 1000, hot),
       });
     }
-    for (const note of notes) {
-      if (!note.station?.offline) layers.push({ depth: note.y, draw: () => drawNote(context, note, nearby === note) });
-    }
+    layers.push({ depth: note.y, draw: () => drawNote(context, note, nearby === note) });
     for (const supply of action.supplies) layers.push({ depth: supply.y, draw: () => drawSupply(context, supply) });
     for (const drop of action.currencyDrops) layers.push({ depth: drop.y, draw: () => drawCurrencyDrop(context, drop, time) });
     if (!tokenComputer.offline) layers.push({
@@ -327,8 +368,93 @@ export function createRenderer(canvas) {
     drawEffects(context, action, time);
     drawRobotTags(context, action.robots, action.dead ? null : visiblePlayer, camera, weapon, action.allies, action.hostileRockets);
     context.restore();
+    drawMinimap(minimapContext, minimap.width, minimap.height, camera);
   }
   return { camera, follow, worldPoint, screenPoint, draw };
+}
+
+function drawEntryRoom(ctx, rules) {
+  const { left, top, right, bottom } = entryRoom;
+  box(ctx, "#53665a", worldLeft, top - 8, right - worldLeft + 8, bottom - top + 16);
+  box(ctx, "#2a3d34", left, top, right - left, bottom - top);
+  for (let y = top + 19; y < bottom; y += 20) box(ctx, "#34483e", left, y, right - left, 1);
+  box(ctx, "#43594d", passage.left, passage.top, passage.right - passage.left, passage.bottom - passage.top);
+  box(ctx, "#718779", passage.left, passage.top, passage.right - passage.left, 2);
+  box(ctx, "#718779", passage.left, passage.bottom - 2, passage.right - passage.left, 2);
+
+  label(ctx, "ПРАВИЛА", entryCenterX, top + 14, "#e8d5a5");
+  ctx.font = "600 8.5px system-ui, sans-serif";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "#e0e9ce";
+  const textWidth = 156;
+  const textLeft = entryCenterX - textWidth / 2;
+  let y = top + 28;
+  for (const [index, rule] of rules.entries()) {
+    if (index === 1) y = passage.bottom + 12;
+    let line = "";
+    for (const word of rule.split(/\s+/)) {
+      const next = line ? line + " " + word : word;
+      if (line && ctx.measureText(next).width > textWidth) {
+        ctx.fillText(line, textLeft, y);
+        line = word;
+        y += 10;
+      } else {
+        line = next;
+      }
+    }
+    ctx.fillText(line, textLeft, y);
+    y += 13;
+  }
+
+  box(ctx, "#d0b673", -61, entryCenterY, 31, 2);
+  line(ctx, "#d0b673", -39, entryCenterY - 8, -31, entryCenterY, 2);
+  line(ctx, "#d0b673", -31, entryCenterY, -39, entryCenterY + 8, 2);
+}
+
+function drawEntryDoor(ctx) {
+  const { left, right, top, bottom } = entryDoor;
+  const opened = entrancePhase === "open";
+  const color = opened ? "#9deab2" : entrancePhase === "locked" ? "#ff9f87" : "#f1d38f";
+  box(ctx, "#25332d", left - 3, top - 4, right - left + 6, 8);
+  box(ctx, "#25332d", left - 3, bottom - 4, right - left + 6, 8);
+  if (!opened) {
+    box(ctx, "#1a2822", left, top + 4, right - left, bottom - top - 8);
+    box(ctx, "#738379", left + 2, top + 5, right - left - 4, bottom - top - 10);
+    box(ctx, "#283a31", left + 1, entryCenterY - 1, right - left - 2, 2);
+  }
+  box(ctx, color, right - 4, top - 1, 4, 3);
+  const message = opened ? "В ОСНОВНОЙ ЗАЛ" : entrancePhase === "locked" ? "ЗАПЕРТО"
+    : "ВЫХОД ЧЕРЕЗ " + Math.ceil((entranceDelay - entranceTime) / 1000) + " С";
+  label(ctx, message, entryCenterX, entryCenterY + 13, color);
+}
+
+function drawMinimap(ctx, mapWidth, mapHeight, camera) {
+  const scaleX = mapWidth / (width - worldLeft);
+  const scaleY = mapHeight / height;
+  const mapX = x => (x - worldLeft) * scaleX;
+  const mapY = y => y * scaleY;
+  box(ctx, "#101915", 0, 0, mapWidth, mapHeight);
+  for (const { left, top, right, bottom } of [floor, entryRoom, passage]) {
+    box(ctx, "#263e33", mapX(left), mapY(top), (right - left) * scaleX, (bottom - top) * scaleY);
+  }
+  if (entrancePhase !== "open") {
+    box(ctx, "#be9771", mapX(entryDoor.left), mapY(entryDoor.top), 2, (entryDoor.bottom - entryDoor.top) * scaleY);
+  }
+  for (const { station, bounds: [left, top, right, bottom] } of obstacles) {
+    if (station?.offline) continue;
+    box(ctx, station ? "#749483" : "#4e685b", mapX(left), mapY(top),
+      (right - left) * scaleX, (bottom - top) * scaleY);
+  }
+
+  const left = Math.round(mapX(Math.round(camera.x)));
+  const top = Math.round(mapY(Math.round(camera.y)));
+  ctx.strokeStyle = "#ecd7a2";
+  ctx.strokeRect(left + 0.5, top + 0.5,
+    Math.max(0, Math.round(camera.w * scaleX) - 1), Math.max(0, Math.round(camera.h * scaleY) - 1));
+  const x = Math.round(mapX(player.x));
+  const y = Math.round(mapY(player.y));
+  box(ctx, "#101915", x - 3, y - 3, 7, 7);
+  box(ctx, "#a9ffc0", x - 2, y - 2, 5, 5);
 }
 
 function drawOffice(ctx) {
@@ -665,9 +791,8 @@ function drawFurniture(ctx, { x, y, kind, box: bounds, hp, maxHp, flash, catalog
 function drawNote(ctx, note, nearby) {
   const x = note.x;
   const y = note.y;
-  const hint = Boolean(note.station);
   box(ctx, "#151f18", x - 6, y - 4, 13, 9);
-  box(ctx, hint ? (nearby ? "#d1f4e3" : "#9ccab9") : (nearby ? "#fff0bb" : "#e7ce91"), x - 6, y - 6, 12, 9);
-  box(ctx, hint ? "#c2e3d2" : "#f3e1ab", x - 6, y - 6, 10, 1);
-  for (let row = -4; row <= 0; row += 2) box(ctx, hint ? "#496f62" : "#8b7144", x - 4, y + row, 6, 1);
+  box(ctx, nearby ? "#fff0bb" : "#e7ce91", x - 6, y - 6, 12, 9);
+  box(ctx, "#f3e1ab", x - 6, y - 6, 10, 1);
+  for (let row = -4; row <= 0; row += 2) box(ctx, "#8b7144", x - 4, y + row, 6, 1);
 }

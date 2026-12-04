@@ -3,6 +3,7 @@ import { tasks } from "./tasks.js";
 
 const byId = id => document.getElementById(id);
 const fetchTask = tasks.find(task => task.command === "fastfetch" && task.repeats);
+const pasteHint = "Скопируйте команду из подсказки и нажмите «Вставить».";
 
 export function createTerminal(stations, systems, { getCopiedCommand, onMaintenance, opsec }) {
   const dialog = byId("computer");
@@ -24,7 +25,7 @@ export function createTerminal(stations, systems, { getCopiedCommand, onMaintena
     const id = station.id;
     const intro = document.createElement("p");
     intro.className = "terminal-intro";
-    intro.textContent = "Для задания скопируйте команду из записки у ПК и нажмите «Вставить».";
+    intro.textContent = pasteHint;
     return { id, system, station, lines: [intro], root: false };
   });
 
@@ -205,7 +206,7 @@ export function createTerminal(stations, systems, { getCopiedCommand, onMaintena
         print(active.root ? "/root" : "/home/operator");
         break;
       case "help":
-        print("Команды: fastfetch, clear, exit, whoami, pwd, help. Задания с командами записаны на листке в офисе.");
+        print("Команды: fastfetch, clear, exit, whoami, pwd, help. " + pasteHint);
         break;
       case "su -":
         if (active.system.name === "ALT Linux") {
@@ -243,7 +244,7 @@ export function createTerminal(stations, systems, { getCopiedCommand, onMaintena
     if (text && text.length <= 160) {
       execute(text);
     } else {
-      print(text ? "Команда слишком длинная." : "Скопируйте команду из записки у ПК и нажмите «Вставить».");
+      print(text ? "Команда слишком длинная." : pasteHint);
       scrollToBottom();
     }
   }

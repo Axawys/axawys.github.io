@@ -1,7 +1,7 @@
 import { createAction } from "./action.js";
 import { createAchievements } from "./achievements.js";
 import { createJoystick } from "./joystick.js";
-import { createRenderer, movePlayer, nearestInteraction, noteSpots, player, stations } from "./room.js";
+import { createRenderer, entrancePhase, movePlayer, nearestInteraction, noteSpots, player, stations, updateEntrance } from "./room.js";
 import { createShop } from "./shop.js";
 import { drawWeaponIcon } from "./sprites.js";
 import { shuffleSystems } from "./systems.js";
@@ -12,15 +12,22 @@ import { createWindowsDesktop } from "./windows-desktop.js";
 
 const byId = id => document.getElementById(id);
 const canvas = byId("room");
+const zoomInButton = byId("zoom-in");
+const zoomOutButton = byId("zoom-out");
+const zoomLevels = [0.8, 0.9, 1, 1.1, 1.2];
+const zoomKeys = { Equal: 1, Minus: -1, NumpadAdd: 1, NumpadSubtract: -1 };
+let zoomLevel = zoomLevels.indexOf(1);
 const interactButton = byId("interact");
 const interactText = interactButton.querySelector("span");
-const controlsDialog = byId("controls");
+const enterFullscreenButton = byId("enter-fullscreen");
+const exitFullscreenButton = byId("exit-fullscreen");
 const noteDialog = byId("note");
 const noteList = byId("tasks");
 const hintPanel = byId("station-hint");
 const hintCommands = byId("hint-command");
 const hintCopyStatus = byId("hint-copy-status");
 let copiedCommand;
+let copiedHintButton;
 const health = byId("health");
 const armor = byId("armor");
 const coins = byId("coins");
@@ -32,15 +39,9 @@ const eventNotices = byId("event-notices");
 const activeNotices = [];
 const note = noteSpots[Math.floor(Math.random() * noteSpots.length)];
 const systems = shuffleSystems();
-const notes = [note, ...stations.map((station, index) => ({
-  kind: "note",
-  x: station.x + station.hintSide * 58,
-  y: station.y + 44,
-  station,
-  task: tasks.find(task => task.system === systems[index].name),
-}))];
 
-const renderer = createRenderer(canvas);
+const rules = Array.from(byId("floor-rules").querySelectorAll("p"), paragraph => paragraph.textContent);
+const renderer = createRenderer(canvas, byId("minimap"), rules);
 const moveStick = createJoystick(canvas, byId("move-joystick"), "left");
 const aimStick = createJoystick(canvas, byId("aim-joystick"), "right");
 const achievementTasks = tasks.filter(task => task.achievement);
@@ -63,7 +64,6 @@ const terminal = createTerminal(stations, systems, {
 const windowsTask = tasks.find(task => task.event === "windows-delete");
 const desktop = createWindowsDesktop(station => completeTask(windowsTask, station), () => canvas.focus({ preventScroll: true }));
 
-weaponSlots.style.setProperty("--weapon-count", weapons.length);
 const slotButtons = weapons.map((weapon, index) => {
   const slot = document.createElement("button");
   const key = document.createElement("kbd");
@@ -93,22 +93,22 @@ const slotButtons = weapons.map((weapon, index) => {
 let shownWeapon;
 
 function updateWeaponSlots() {
-  const { armed, weapon, ammo, owned } = action.state;
-  if (weaponSlots.hidden === armed) weaponSlots.hidden = !armed;
-  if (!armed) return;
+  const { armed, dead, weapon, ammo, owned } = action.state;
+  if (weaponSlots.hidden !== dead) weaponSlots.hidden = dead;
+  if (dead) return;
   for (const [index, button] of slotButtons.entries()) {
+    if (button.slot.hidden === owned[index]) button.slot.hidden = !owned[index];
+    if (!owned[index]) continue;
+    if (button.slot.disabled === armed) button.slot.disabled = !armed;
     if (weapon !== shownWeapon) button.slot.setAttribute("aria-pressed", String(weapons[index] === weapon));
     const remaining = ammo[index];
-    const locked = !owned[index];
     const unlimited = remaining === Infinity;
-    const count = unlimited ? "∞" : locked && !remaining ? "—" : String(remaining);
-    if (button.ammo.textContent === count && button.slot.disabled === locked) continue;
-    button.slot.disabled = locked;
+    const count = unlimited ? "∞" : String(remaining);
+    if (button.ammo.textContent === count) continue;
     button.ammo.textContent = count;
-    button.slot.classList.toggle("empty", !locked && remaining === 0);
+    button.slot.classList.toggle("empty", remaining === 0);
     const ammoLabel = unlimited ? "бесконечный боезапас" : "боезапас " + remaining;
-    const availability = locked ? " · ещё не подобрано" : "";
-    button.slot.setAttribute("aria-label", weapons[index].name + availability + " · " + ammoLabel);
+    button.slot.setAttribute("aria-label", weapons[index].name + " · " + ammoLabel);
   }
   shownWeapon = weapon;
 }
@@ -153,6 +153,8 @@ function hintCommand(text) {
   copy.setAttribute("aria-label", "Скопировать команду " + text);
   copy.addEventListener("click", async () => {
     copiedCommand = text;
+    if (copiedHintButton) copiedHintButton.textContent = "Скопировать";
+    copiedHintButton = copy;
     copy.textContent = "Скопировано";
     hintCopyStatus.textContent = "Скопировано: " + text;
     try {
@@ -194,7 +196,7 @@ let shotRequest;
 let interactionKeyHeld = false;
 
 function gamePaused() {
-  return controlsDialog.open || terminal.isOpen || desktop.isOpen || noteDialog.open || achievements.isOpen || shop.isOpen;
+  return terminal.isOpen || desktop.isOpen || noteDialog.open || achievements.isOpen || shop.isOpen;
 }
 
 function showsDesktop(station) {
@@ -203,26 +205,28 @@ function showsDesktop(station) {
 
 function interact() {
   if (action.state.dead || gamePaused()) return false;
-  const target = nearestInteraction(notes);
+  const target = nearestInteraction(note);
   if (!target) return false;
 
   resetInput();
-  if (target.kind === "note") openNote(target);
+  if (target === note) noteDialog.showModal();
   else if (target.kind === "kiosk") shop.open(target.catalog);
   else if (target.kind === "token-pc") action.activateTokenComputer();
-  else if (showsDesktop(target)) desktop.open(target);
-  else terminal.open(target);
+  else openWorkstation(target);
   return true;
 }
 
-function openNote(target) {
-  const hint = target.task;
-  noteList.hidden = Boolean(hint);
+function openWorkstation(station) {
+  const hint = tasks.find(task => task.system === systems[station.number - 1].name);
+  const useDesktop = showsDesktop(station);
+  const dialog = byId(useDesktop ? "windows-desktop" : "computer");
+  dialog.append(hintPanel);
   hintPanel.hidden = !hint;
-  byId("note-title").textContent = hint ? "Подсказка для " + target.station.id : "Список дел";
   if (hint) {
+    byId("hint-title").textContent = "Подсказка для " + station.id;
     byId("hint-task").textContent = hint.title;
     hintCopyStatus.textContent = "";
+    copiedHintButton = undefined;
     const commands = [hint.setup, hint.command, hint.alternative?.command].filter(Boolean);
     hintCommands.replaceChildren(...commands.map(hintCommand));
     if (hint.instruction || hint.repeats) {
@@ -231,7 +235,8 @@ function openNote(target) {
       hintCommands.append(instruction);
     }
   }
-  noteDialog.showModal();
+  const workstation = useDesktop ? desktop : terminal;
+  workstation.open(station);
 }
 
 function closeNote() {
@@ -254,7 +259,7 @@ function resetInput() {
 }
 
 function updateInteraction(paused) {
-  const target = paused || action.state.dead ? undefined : nearestInteraction(notes);
+  const target = paused || action.state.dead ? undefined : nearestInteraction(note);
   const below = target?.kind === "note" || target?.kind === "kiosk" || target?.kind === "token-pc";
   if (target !== nearby) {
     nearby = target;
@@ -262,7 +267,7 @@ function updateInteraction(paused) {
     if (target?.kind === "kiosk") {
       interactText.textContent = target.catalog === "medkits" ? "Купить аптечку" : "Купить боеприпасы";
     } else if (target?.kind !== "token-pc") {
-      interactText.textContent = target?.task ? "Читать подсказку" : target === note ? "Читать записку"
+      interactText.textContent = target === note ? "Читать записку"
         : showsDesktop(target) ? "Открыть Windows 11" : "Сесть за ПК";
     }
     interactButton.classList.toggle("below", below);
@@ -283,9 +288,44 @@ function updateInteraction(paused) {
   interactButton.style.top = Math.max(minY, Math.min(maxY, point.y)) + "px";
 }
 
+function changeZoom(step) {
+  const nextLevel = zoomLevel + step;
+  if (nextLevel < 0 || nextLevel >= zoomLevels.length) return;
+  zoomLevel = nextLevel;
+  zoomOutButton.disabled = zoomLevel === 0;
+  zoomInButton.disabled = zoomLevel === zoomLevels.length - 1;
+}
+
+zoomInButton.addEventListener("click", () => changeZoom(1));
+zoomOutButton.addEventListener("click", () => changeZoom(-1));
 interactButton.addEventListener("click", interact);
-byId("start-game").addEventListener("click", () => controlsDialog.close());
-controlsDialog.addEventListener("close", () => canvas.focus({ preventScroll: true }));
+enterFullscreenButton.addEventListener("click", async () => {
+  enterFullscreenButton.disabled = true;
+  try {
+    await document.documentElement.requestFullscreen();
+    showNotice("Выход из полноэкранного режима — Esc или через меню паузы.");
+  } catch {
+    showNotice("Не удалось открыть игру на весь экран.", true);
+  } finally {
+    enterFullscreenButton.disabled = false;
+    if (!gamePaused()) canvas.focus({ preventScroll: true });
+  }
+});
+exitFullscreenButton.addEventListener("click", async () => {
+  try {
+    await document.exitFullscreen();
+  } catch {
+    // The browser may have already exited fullscreen.
+  }
+});
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && document.activeElement === exitFullscreenButton) {
+    byId("close-achievements").focus();
+  }
+  exitFullscreenButton.hidden = !document.fullscreenElement;
+  enterFullscreenButton.hidden = Boolean(document.fullscreenElement) || !document.fullscreenEnabled;
+  resetInput();
+});
 byId("open-pause").addEventListener("click", () => toggleAchievements(true));
 byId("close-note").addEventListener("click", closeNote);
 noteDialog.addEventListener("cancel", event => {
@@ -294,6 +334,7 @@ noteDialog.addEventListener("cancel", event => {
 });
 
 window.addEventListener("keydown", event => {
+  if (event.key === "Escape" && document.fullscreenElement) return;
   if (event.key === "Escape" && event.repeat) {
     event.preventDefault();
     return;
@@ -306,7 +347,7 @@ window.addEventListener("keydown", event => {
     terminal.handleKey(event);
     return;
   }
-  if (controlsDialog.open || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
   if (shop.isOpen || desktop.isOpen) return;
   if (noteDialog.open) {
     if (event.code === "KeyE") {
@@ -325,7 +366,14 @@ window.addEventListener("keydown", event => {
     if (!event.repeat) toggleAchievements();
     return;
   }
-  if (achievements.isOpen || action.state.dead) return;
+  if (achievements.isOpen) return;
+  const zoomStep = zoomKeys[event.code];
+  if (zoomStep) {
+    event.preventDefault();
+    if (!event.repeat) changeZoom(zoomStep);
+    return;
+  }
+  if (action.state.dead) return;
   const weaponKey = /^(?:Digit|Numpad)([1-9])$/.exec(event.code);
   if (weaponKey && Number(weaponKey[1]) <= weapons.length && action.state.armed) {
     event.preventDefault();
@@ -449,15 +497,22 @@ function updateAllyTimers() {
 }
 
 function frame(time) {
-  const frameElapsed = previousTime === undefined ? 0 : (time - previousTime) / 1000;
+  const frameDuration = previousTime === undefined ? 0 : time - previousTime;
+  const frameElapsed = frameDuration / 1000;
   const elapsed = Math.min(frameElapsed, 0.033);
   previousTime = time;
   const paused = gamePaused();
+  const zoom = zoomLevels[zoomLevel];
   const canMove = !paused && !action.state.dead;
   const dx = moveStick.x + Number(keys.has("KeyD") || keys.has("ArrowRight")) - Number(keys.has("KeyA") || keys.has("ArrowLeft"));
   const dy = moveStick.y + Number(keys.has("KeyS") || keys.has("ArrowDown")) - Number(keys.has("KeyW") || keys.has("ArrowUp"));
   movePlayer(canMove ? dx : 0, canMove ? dy : 0, elapsed);
-  renderer.follow(elapsed, false);
+  if (!paused) {
+    const entranceEvent = updateEntrance(frameDuration);
+    if (entranceEvent === "open") showNotice("Дверь справа открылась. Пройдите в основной зал.");
+    else if (entranceEvent === "locked") showNotice("Дверь за вами заперлась.");
+  }
+  renderer.follow(elapsed, false, zoom);
   const touchFiring = updateAim();
   const respawned = !paused && action.update(elapsed, shootingPointer !== undefined, Boolean(shotRequest) || touchFiring, frameElapsed);
   shotRequest = undefined;
@@ -468,7 +523,7 @@ function frame(time) {
   if (action.state.dead) moveStick.reset();
   if (respawned) {
     resetInput();
-    renderer.follow(elapsed, true);
+    renderer.follow(elapsed, true, zoom);
   }
   moveStick.draw();
   aimStick.draw();
@@ -482,13 +537,14 @@ function frame(time) {
   canvas.classList.toggle("armed", action.state.armed);
   if (!action.state.medal && !action.state.celebration) {
     if (achievements.has(finaleAchievement.event)) action.state.medal = true;
-    else if (!paused && finaleTasks.every(task => achievements.has(task.event))) action.startCelebration();
+    else if (!paused && entrancePhase === "locked" && finaleTasks.every(task => achievements.has(task.event))) action.startCelebration();
   }
   updateWeaponSlots();
   updateAllyTimers();
-  renderer.draw({ nearby, visited: terminal.visited, notes, action: action.state, time: action.state.time });
+  renderer.draw({ nearby, visited: terminal.visited, note, action: action.state, time: action.state.time });
   requestAnimationFrame(frame);
 }
 
-controlsDialog.showModal();
+enterFullscreenButton.hidden = !document.fullscreenEnabled || !document.documentElement.requestFullscreen;
+canvas.focus({ preventScroll: true });
 requestAnimationFrame(frame);

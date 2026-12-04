@@ -15,10 +15,18 @@
 </head>
 <body>
   <main class="game" id="game">
-    <canvas id="room" tabindex="0" aria-label="Офис Linux Lab. Двигайтесь на WASD или стрелках. Нажмите E рядом с компьютером или запиской, O открывает достижения, Esc ставит игру на паузу."></canvas>
+    <canvas id="room" tabindex="0" aria-label="Офис Linux Lab" aria-describedby="floor-rules entrance-description"></canvas>
     <button class="interact" id="interact" type="button" hidden><kbd aria-hidden="true">E</kbd><span></span></button>
     <div id="move-joystick" class="floating-joystick" aria-hidden="true" hidden><span></span></div>
     <div id="aim-joystick" class="floating-joystick aim-joystick" aria-hidden="true" hidden><span></span></div>
+    <div class="camera-hud">
+      <div class="camera-actions" role="group" aria-label="Камера и экран">
+        <button id="zoom-out" type="button" aria-label="Отдалить камеру">−</button>
+        <button id="zoom-in" type="button" aria-label="Приблизить камеру">+</button>
+        <button id="enter-fullscreen" type="button" aria-label="На весь экран" title="На весь экран" hidden>⛶</button>
+      </div>
+      <canvas id="minimap" width="184" height="124" role="img" aria-label="Мини-карта офиса. Зелёная точка показывает игрока, светлая рамка показывает обзор камеры."></canvas>
+    </div>
     <button id="open-pause" class="touch-pause" type="button">Пауза</button>
     <p id="death" role="status" hidden>Вы погибли</p>
     <div id="weapon-slots" class="weapon-slots" role="group" aria-label="Выбор оружия" hidden></div>
@@ -35,39 +43,19 @@
     <output id="armor" class="visually-hidden" aria-label="Броня">0</output>
   </main>
 
-  <dialog id="controls" class="controls-dialog" aria-labelledby="controls-title">
-    <h2 id="controls-title">Управление</h2>
-    <dl class="control-guide">
-      <div>
-        <dt>Движение</dt>
-        <dd class="guide-keyboard"><kbd>WASD</kbd> или стрелки</dd>
-        <dd class="guide-touch">Коснитесь левой половины карты и сдвиньте палец, чтобы двигаться.</dd>
-      </div>
-      <div>
-        <dt>Взаимодействие</dt>
-        <dd class="guide-keyboard"><kbd>E</kbd> — взаимодействовать и закрывать записки, <kbd>Esc</kbd> — выйти из окна.</dd>
-        <dd class="guide-touch">Подойдите к записке, ПК или киоску и коснитесь появившейся подсказки.</dd>
-        <dd>После выполнения задания ПК исчезает вместе со столом. Событие можно повторить на другом ПК с той же системой.</dd>
-      </div>
-      <div>
-        <dt>Оружие</dt>
-        <dd class="guide-keyboard"><kbd>ЛКМ</kbd> — стрелять. Меняйте оружие на <kbd>1–7</kbd>, колёсиком или нажатием на слот.</dd>
-        <dd class="guide-touch">Коснитесь правой половины карты и сдвиньте палец, чтобы прицеливаться и стрелять. Выбирайте оружие нажатием на слот.</dd>
-        <dd>Стрельба и слоты открываются после появления первого врага. Предметы и монеты подбираются на ходу. Киоски с боеприпасами и аптечками находятся в центре офиса.</dd>
-        <dd>Фиолетовые токены нужны для большого ПК у зоны отдыха.</dd>
-      </div>
-      <div>
-        <dt>Достижения</dt>
-        <dd class="guide-keyboard"><kbd>O</kbd> — открыть или закрыть</dd>
-        <dd class="guide-touch">В меню паузы.</dd>
-      </div>
-      <div>
-        <dt>Пауза</dt>
-        <dd><kbd>Esc</kbd><span class="guide-keyboard"> — пауза или продолжение игры</span><span class="guide-touch-inline"> или кнопка «Пауза» внизу</span></dd>
-      </div>
-    </dl>
-    <button id="start-game" type="button" autofocus>Играть</button>
-  </dialog>
+  <div id="floor-rules" class="visually-hidden">
+    <p>Движение · WASD, стрелки или палец на левой половине карты.</p>
+    <p>Камера · + и − на экране или клавиатуре. При отдалении камера движется у края свободной зоны.</p>
+    <p>Записка, ПК, киоск · Подойдите и нажмите E или кнопку. E закрывает записку. Esc закрывает окна в оконном режиме.</p>
+    <p>В ПК есть подсказка. После задания ПК и стол исчезают. Повторить можно на ПК с той же системой.</p>
+    <p>Стрельба · ЛКМ или палец на правой половине карты. Выбор оружия · 1–7, колёсико или слот.</p>
+    <p>Пистолет есть сразу. Новые слоты появляются при подборе оружия. Стрельба и смена оружия доступны с первым врагом.</p>
+    <p>Предметы и монеты подбираются на ходу. Боеприпасы и аптечки есть в киосках в центре зала.</p>
+    <p>Фиолетовые токены нужны для большого ПК у зоны отдыха.</p>
+    <p>Достижения · O или меню паузы. Пауза · Esc в окне или кнопка «Пауза» внизу.</p>
+    <p>На весь экран · Кнопка ⛶ в углу. Выход по Esc или через меню паузы.</p>
+  </div>
+  <p id="entrance-description" class="visually-hidden">Дверь справа откроется через пять секунд и запрётся после прохода в основной зал.</p>
 
   <dialog id="achievements" class="achievement-wall" aria-labelledby="achievement-title">
     <header>
@@ -80,6 +68,7 @@
     <p id="achievement-empty" class="achievement-empty" hidden>Здесь появятся открытые достижения.</p>
     <ul id="achievement-list" class="achievement-list"></ul>
     <footer id="pause-actions" class="pause-actions" hidden>
+      <button type="button" id="exit-fullscreen" hidden>Выйти из полноэкранного режима</button>
       <button type="button" id="reset-progress" class="danger-button">Сбросить прогресс</button>
     </footer>
   </dialog>
@@ -112,11 +101,6 @@
       <button type="button" id="close-note" aria-label="Закрыть записку" aria-keyshortcuts="E Escape" autofocus>×</button>
     </header>
     <ul id="tasks"></ul>
-    <div class="note-hint" id="station-hint" hidden>
-      <strong id="hint-task"></strong>
-      <div id="hint-command" class="hint-commands"></div>
-      <p id="hint-copy-status" class="visually-hidden" role="status"></p>
-    </div>
     <p class="note-controls guide-keyboard">E — закрыть записку</p>
   </dialog>
 
@@ -141,6 +125,14 @@
         <div class="vents" aria-hidden="true"></div>
       </footer>
     </div>
+    <aside id="station-hint" class="note station-hint" aria-labelledby="hint-title" hidden>
+      <header><h2 id="hint-title"></h2></header>
+      <div class="note-hint">
+        <strong id="hint-task"></strong>
+        <div id="hint-command" class="hint-commands"></div>
+        <p id="hint-copy-status" class="visually-hidden" role="status"></p>
+      </div>
+    </aside>
   </dialog>
 
   <dialog id="windows-desktop" class="computer" aria-labelledby="desktop-title">
