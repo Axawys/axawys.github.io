@@ -1,6 +1,6 @@
 import { label } from "./pixel-font.js";
 import { box, line } from "./pixels.js";
-import { drawAlly, drawBlastZones, drawBurningRobot, drawCurrencyDrop, drawEffects, drawFrozenRobot, drawHandshake, drawPlayer, drawRobot, drawRobotTags, drawSupply, drawVisitor, drawWeapon } from "./sprites.js";
+import { drawAlly, drawBlastZones, drawBurningRobot, drawCrosshair, drawCurrencyDrop, drawEffects, drawFrozenRobot, drawHandshake, drawPlayer, drawRobot, drawRobotTags, drawSupply, drawVisitor, drawWeapon } from "./sprites.js";
 
 export const width = 1220;
 export const height = 966;
@@ -298,7 +298,7 @@ export function createRenderer(canvas, minimap, rules, systems) {
   }
 
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  function draw({ nearby, visited, note, action, time }) {
+  function draw({ nearby, visited, note, action, time, touchAim }) {
     const shake = reduceMotion.matches ? 0 : action.shake * 7;
     const offsetX = Math.round(Math.sin(time * 74) * shake);
     const offsetY = Math.round(Math.cos(time * 59) * shake);
@@ -324,7 +324,6 @@ export function createRenderer(canvas, minimap, rules, systems) {
       outfit: action.outfitRemaining > 0,
     };
     const visibleAim = weapon && {
-      ...action.aim,
       x: action.aim.x + visiblePlayer.x - player.x,
       y: action.aim.y + visiblePlayer.y - player.y,
     };
@@ -377,13 +376,13 @@ export function createRenderer(canvas, minimap, rules, systems) {
     });
     layers.push({ depth: player.y, draw: () => {
       drawPlayer(context, visiblePlayer, action, time);
-      if (weapon) drawWeapon(context, visiblePlayer, visibleAim, weapon, false);
+      if (weapon) drawWeapon(context, visiblePlayer, visibleAim, weapon);
     } });
     for (const layer of layers.sort((a, b) => a.depth - b.depth)) layer.draw(context, time * 1000);
     if (action.handshake?.started !== undefined) drawHandshake(context, action.handshake, time);
-    if (weapon) drawWeapon(context, visiblePlayer, visibleAim, weapon, true);
     drawEffects(context, action, time);
     drawRobotTags(context, action.robots, action.dead ? null : visiblePlayer, camera, weapon, action.allies, action.hostileRockets);
+    if (weapon && touchAim) drawCrosshair(context, action.aim);
     context.restore();
     drawMinimap(minimapContext, minimap.width, minimap.height, camera);
   }

@@ -503,18 +503,10 @@ function updateAim() {
     const distance = grenade ? 24 + (weapon.range - 24) * deflection : Math.min(weapon.range, Math.max(26, Math.min(w, h) * 0.46));
     aim.x = player.x + aimStick.x * distance / deflection;
     aim.y = player.y - (grenade ? 0 : 9) + aimStick.y * distance / deflection;
-    aim.visible = true;
     return true;
   }
   const target = pointer ?? shotRequest;
-  if (target) {
-    Object.assign(aim, renderer.worldPoint(target.x, target.y), {
-      visible: Boolean(pointer) && target.x >= 0 && target.x <= canvas.clientWidth
-        && target.y >= 0 && target.y <= canvas.clientHeight,
-    });
-  } else {
-    aim.visible = false;
-  }
+  if (target) Object.assign(aim, renderer.worldPoint(target.x, target.y));
   return false;
 }
 
@@ -563,8 +555,8 @@ function frame(time) {
     }
   }
   renderer.follow(elapsed, false, zoom);
-  const touchFiring = updateAim();
-  if (!paused) action.update(elapsed, shootingPointer !== undefined, Boolean(shotRequest) || touchFiring, frameElapsed);
+  const touchAim = updateAim();
+  if (!paused) action.update(elapsed, shootingPointer !== undefined, Boolean(shotRequest) || touchAim, frameElapsed);
   shotRequest = undefined;
   if (!action.state.armed) {
     stopShooting();
@@ -586,7 +578,7 @@ function frame(time) {
   }
   updateWeaponSlots();
   updateAllyTimers();
-  renderer.draw({ nearby, visited: terminal.visited, note, action: action.state, time: action.state.time });
+  renderer.draw({ nearby, visited: terminal.visited, note, action: action.state, time: action.state.time, touchAim });
   requestAnimationFrame(frame);
 }
 

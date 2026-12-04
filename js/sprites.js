@@ -224,19 +224,8 @@ export function drawPlayer(ctx, player, action, time) {
   box(ctx, "#72b9ed", x - 17, statusBottom - 4, Math.ceil(34 * player.armor / player.maxArmor), 3);
 }
 
-export function drawWeapon(ctx, player, aim, weapon, laser) {
+export function drawWeapon(ctx, player, aim, weapon) {
   const { x, y, dx, dy, muzzleX, muzzleY } = gunRay(player, aim, weapon.length);
-  if (laser) {
-    if (!aim.visible || weapon.kind === "grenade") return;
-    const aimDistance = Math.hypot(aim.x - x, aim.y - y);
-    if (aimDistance < weapon.length + 2) return;
-    const distance = weapon.kind === "spray" ? Math.min(weapon.range, aimDistance) : aimDistance;
-    const endX = x + dx * distance;
-    const endY = y + dy * distance;
-    line(ctx, "#ff404490", muzzleX, muzzleY, endX, endY);
-    pixels(ctx, "#ff625f", endX - 1, endY - 1, 3);
-    return;
-  }
   if (weapon.kind === "grenade") {
     pixels(ctx, "#1b261d", muzzleX - 2, muzzleY - 2, 6);
     pixels(ctx, weapon.color, muzzleX - 1, muzzleY - 1, 4);
@@ -248,6 +237,21 @@ export function drawWeapon(ctx, player, aim, weapon, laser) {
   line(ctx, weapon.color, x + dx * stock, y + dy * stock, x + dx * body, y + dy * body, weapon.thickness);
   line(ctx, "#a8b7a5", x + dx * body, y + dy * body, muzzleX, muzzleY, weapon.kind === "rocket" ? 3 : 1);
   pixels(ctx, weapon.freezeDuration ? "#b2e7ff" : "#e44948", muzzleX, muzzleY, 2);
+}
+
+export function drawCrosshair(ctx, aim) {
+  const x = Math.round(aim.x);
+  const y = Math.round(aim.y);
+  const outline = "#0e1712";
+  const highlight = "#c8f4d2";
+  for (const offset of [-7, 4]) {
+    box(ctx, outline, x + offset - 1, y - 1, 6, 3);
+    box(ctx, outline, x - 1, y + offset - 1, 3, 6);
+    box(ctx, highlight, x + offset, y, 4, 1);
+    box(ctx, highlight, x, y + offset, 1, 4);
+  }
+  box(ctx, outline, x - 1, y - 1, 3, 3);
+  box(ctx, highlight, x, y, 1, 1);
 }
 
 function drawFurry(ctx, robot, time, friendly = false) {

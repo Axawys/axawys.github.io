@@ -59,7 +59,7 @@ function availableOffer(quantity, price, space) {
 
 export function createAction(onNotice = () => {}, onCelebrated = () => {}, onPickup = () => {}) {
   const state = {
-    time: 0, aim: { x: player.x, y: player.y - 48, visible: false },
+    time: 0, aim: { x: player.x, y: player.y - 48 },
     robots: [], particles: [], shocks: [], shots: [], projectiles: [], pending: [], visitors: [], handshake: null, allies: [],
     hostileBullets: [], hostileRockets: [],
     coins: 0, tokens: 0,
