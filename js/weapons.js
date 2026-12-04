@@ -7,7 +7,7 @@ export const weapons = [
   { id: "grenade", kind: "grenade", name: "Гранаты", capacity: 6, length: 7, color: "#aaca88", range: 155, radius: 55, damage: 128, cooldown: 0.78, shop: { rounds: 2, cost: 12 } },
   { id: "flame", kind: "spray", name: "Огнемёт", capacity: 40, length: 15, thickness: 4, color: "#f9b06e", range: 96, damage: 12, cooldown: 0.09, automatic: true, sprayColors: ["#ffe2a0", "#ffb05d", "#ed7647"], shop: { rounds: 12, cost: 10 } },
   { id: "rifle", kind: "bullet", name: "Автомат", capacity: 50, length: 13, thickness: 3, color: "#a8b7a5", range: 560, damage: 24, cooldown: 0.105, automatic: true, shop: { rounds: 20, cost: 12 } },
-  { id: "bfg", kind: "rocket", name: "BFG", capacity: 1, refillable: false, length: 21, thickness: 6, color: "#9aee8f", range: 440, radius: 150, damage: 10000, cooldown: 0.9 },
+  { id: "bfg", kind: "rocket", name: "BFG", capacity: 1, length: 21, thickness: 6, color: "#9aee8f", range: 440, radius: 150, damage: 10000, cooldown: 0.9 },
   { id: "freezer", kind: "spray", name: "Фризер", capacity: 30, length: 15, thickness: 4, color: "#73c7fb", range: 96, damage: 0, freezeDuration: 2.5, cooldown: 0.16, automatic: true, sprayColors: ["#e3f9ff", "#8bdbff", "#479bdf"], shop: { rounds: 10, cost: 10 } },
 ];
 
@@ -90,13 +90,6 @@ export function createWeapons(state, player, burst, shock, damageAlly = () => {}
   const ammo = weapons.map((weapon, index) => owned[index] ? weapon.capacity : 0);
   let selected = 0;
   let cooldown = 0;
-
-  function refill() {
-    for (const [index, weapon] of weapons.entries()) {
-      if (owned[index] && weapon.refillable !== false) ammo[index] = weapon.capacity;
-    }
-    cooldown = 0;
-  }
 
   function collect(index, rounds, unlock) {
     const newlyOwned = Boolean(unlock && !owned[index]);
@@ -370,5 +363,5 @@ export function createWeapons(state, player, burst, shock, damageAlly = () => {}
     cooldown = weapon.cooldown;
   }
 
-  return { ammo, owned, collect, cycle, damageRobot, damageRocket, damageServer, refill, select, update, get equipped() { return weapons[selected]; } };
+  return { ammo, owned, collect, cycle, damageRobot, damageRocket, damageServer, select, update, get equipped() { return weapons[selected]; } };
 }

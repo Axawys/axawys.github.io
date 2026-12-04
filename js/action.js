@@ -1,4 +1,4 @@
-import { height, isWalkable, moveBody, nearFree, networkRacks, player, playerStart, removeWorkstation, supplySpots, tokenComputer, tokenSpots, width } from "./room.js";
+import { entrancePhase, height, moveBody, nearFree, networkRacks, player, removeWorkstation, supplySpots, tokenComputer, tokenSpots, width } from "./room.js";
 import { createHostileFire } from "./hostile-fire.js";
 import { clearPath, fieldFor, pursue, walkOut } from "./navigation.js";
 import { createVisitors } from "./visitors.js";
@@ -57,8 +57,7 @@ function availableOffer(quantity, price, space) {
   return { quantity: available, cost: Math.ceil(price * available / quantity) };
 }
 
-export function createAction(onNotice = () => {}, onCelebrated = () => {}) {
-  let weaponsUnlocked = false;
+export function createAction(onNotice = () => {}, onCelebrated = () => {}, onPickup = () => {}) {
   const state = {
     time: 0, aim: { x: player.x, y: player.y - 48, visible: false },
     robots: [], particles: [], shocks: [], shots: [], projectiles: [], pending: [], visitors: [], handshake: null, allies: [],
@@ -75,9 +74,8 @@ export function createAction(onNotice = () => {}, onCelebrated = () => {}) {
     get ammo() { return arsenal.ammo; },
     get owned() { return arsenal.owned; },
     get weapon() { return arsenal.equipped; },
-    get armed() { return weaponsUnlocked && !this.dead; },
+    get armed() { return entrancePhase === "locked" && !this.dead; },
   };
-  let reviveIn = 0;
   const arsenal = createWeapons(state, player, burst, shock, damageAlly, dropRobotLoot, dropServerTokens);
   const hostileFire = createHostileFire(state, player, hitPlayer, burst, shock);
   const playerRoute = {};
@@ -224,33 +222,8 @@ export function createAction(onNotice = () => {}, onCelebrated = () => {}) {
 
     state.dead = true;
     player.armor = 0;
-    reviveIn = fatal ? 1.55 : 1.2;
     player.moving = false;
     burst(player.x, player.y - 6, ["#f9ce9a", "#d6815f", "#884a42"], 18, 65);
-  }
-
-  function respawn() {
-    const hazards = [{ ...player }, ...state.robots, ...state.pending.map(event => event.station)];
-    let point;
-    let clearance = -1;
-    for (let attempt = 0; attempt < 90; attempt++) {
-      const x = 29 + Math.random() * (width - 58);
-      const y = 58 + Math.random() * (height - 109);
-      if (!isWalkable(x, y, player.radius + 2)) continue;
-      const distance = Math.min(...hazards.map(hazard => Math.hypot(x - hazard.x, y - hazard.y)));
-      if (distance > clearance) {
-        point = { x, y };
-        clearance = distance;
-        if (distance > 140) break;
-      }
-    }
-    Object.assign(player, point ?? playerStart, { hp: player.maxHp, armor: 0, moving: false, facing: "north" });
-    arsenal.refill();
-    state.hostileBullets.length = 0;
-    state.hostileRockets.length = 0;
-    state.dead = false;
-    state.invulnerable = 1.25;
-    state.shake = 0;
   }
 
   function trigger(event, station, view) {
@@ -333,7 +306,6 @@ export function createAction(onNotice = () => {}, onCelebrated = () => {}) {
       const robot = { ...type, ...identity, ...point, kind, speed, hp: type.maxHp, stride: 0, flash: 0, ready: state.time + 0.45 };
       if (kind === "agent") hostileFire.arm(robot, { rockets: false, delay: 0.55 + index * 0.35 });
       state.robots.push(robot);
-      weaponsUnlocked = true;
     }
     const color = robotTypes[event].color;
     shock(x, y + 16, 43, color, 0.35);
@@ -581,14 +553,14 @@ export function createAction(onNotice = () => {}, onCelebrated = () => {}) {
         const taken = Math.min(supply.amount, limit - player[stat]);
         if (taken <= 0) return true;
         player[stat] += taken;
-        onNotice((armor ? "Броня +" : "Аптечка +") + taken);
+        onPickup("+" + taken + (armor ? " брони" : " здоровья"));
         supply.amount -= taken;
         return armor && supply.amount > 0;
       }
       const loot = arsenal.collect(supply.index, supply.rounds, supply.unlock);
       if (!loot) return true;
-      const message = loot.newlyOwned ? "Подобрано оружие · " + supply.weapon.name : "Боеприпасы · " + supply.weapon.name;
-      onNotice(loot.rounds > 0 ? message + " +" + loot.rounds : message);
+      const weaponName = supply.weapon.name.replace(/^[А-ЯЁ]/u, letter => letter.toLowerCase());
+      onPickup(loot.newlyOwned ? "+ " + weaponName : "+" + loot.rounds + " к боезапасу · " + weaponName);
       supply.rounds -= loot.rounds;
       supply.unlock = false;
       return supply.rounds > 0;
@@ -628,18 +600,10 @@ export function createAction(onNotice = () => {}, onCelebrated = () => {}) {
     hostileFire.update(elapsed);
     advanceCelebration(sceneElapsed);
 
-    if (state.dead) {
-      reviveIn -= elapsed;
-      if (reviveIn <= 0) {
-        respawn();
-        return true;
-      }
-      return false;
-    }
+    if (state.dead) return;
     collectNearbySupplies();
     collectCurrency();
     if (state.robots.length) advanceRobots(elapsed);
-    return false;
   }
 
   return {

@@ -268,10 +268,7 @@ export function createTerminal(stations, systems, { getCopiedCommand, onMaintena
   clearButton.addEventListener("click", clear);
   fastfetchButton.addEventListener("click", () => execute("fastfetch"));
   pasteButton.addEventListener("click", paste);
-  dialog.addEventListener("cancel", event => {
-    event.preventDefault();
-    close();
-  });
+  dialog.addEventListener("cancel", event => event.preventDefault());
 
-  return { open, handleKey, visited, get isOpen() { return Boolean(active); } };
+  return { open, close, handleKey, visited, get isOpen() { return Boolean(active); } };
 }

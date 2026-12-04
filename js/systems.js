@@ -13,7 +13,7 @@ const systems = [
     gpu: "Intel UHD Graphics 630",
     memory: "2.41 GiB / 15.45 GiB (16%)",
     uptime: "48 mins",
-    color: "#f6a383",
+    color: "#f18a4b",
     logo: [
       "      ▄████▄ ▄█▄",
       "   ▄██▀▀    █████",
@@ -120,7 +120,7 @@ const systems = [
     gpu: "Intel UHD Graphics 750",
     memory: "2.12 GiB / 15.36 GiB (14%)",
     uptime: "2 hours, 11 mins",
-    color: "#ffcd7a",
+    color: "#f4d45c",
     logo: [
       "   ▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
       "  ███▀▀▀▀▀▀▀▀▀▀███",
@@ -241,7 +241,7 @@ const systems = [
       "▀▀     ▀▀▀▀     ▀▀",
     ],
   },
-  { name: "Windows 11", ui: "desktop" },
+  { name: "Windows 11", ui: "desktop", color: "#41a8f4" },
 ];
 
 const pentium4 = {

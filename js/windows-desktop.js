@@ -125,10 +125,7 @@ export function createWindowsDesktop(onDelete, restoreFocus) {
     panelTrigger?.focus();
   });
   document.getElementById("leave-desktop").addEventListener("click", close);
-  dialog.addEventListener("cancel", event => {
-    event.preventDefault();
-    close();
-  });
+  dialog.addEventListener("cancel", event => event.preventDefault());
 
-  return { open, get isOpen() { return dialog.open; } };
+  return { open, close, get isOpen() { return dialog.open; } };
 }

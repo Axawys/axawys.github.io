@@ -7,28 +7,29 @@ export const height = 966;
 const centerX = width / 2;
 const floor = { left: 15, right: width - 15, top: 49, bottom: height - 32 };
 const entryRoom = { left: -208, right: -8, top: 412, bottom: 924 };
-const passage = { left: entryRoom.right - 16, right: floor.left + 18, top: 480, bottom: 528 };
+const passage = { left: entryRoom.right - 16, right: floor.left + 18, top: entryRoom.bottom - 46, bottom: entryRoom.bottom - 6 };
 const entryDoor = { left: -6, right: 6, top: passage.top, bottom: passage.bottom };
 const entryCenterX = (entryRoom.left + entryRoom.right) / 2;
-const entryCenterY = (entryDoor.top + entryDoor.bottom) / 2;
+const entryDoorY = (entryDoor.top + entryDoor.bottom) / 2;
 const worldLeft = entryRoom.left - 8;
-const entranceDelay = 5000;
+const entranceDelay = 7000;
+const entryTextY = entryRoom.top + 58;
+const entryTextWidth = 156;
+const entryFont = "500 9px system-ui, sans-serif";
 let entranceTime = 0;
 export let entrancePhase = "waiting";
 const floorGrid = { x: 10, y: 41, tileWidth: 20, tileHeight: 19 };
 export const door = { x: centerX, y: floor.bottom - 9 };
 const breakAreaTop = 702;
-export const playerStart = { x: centerX, y: breakAreaTop + 40 };
 
 const deskColumns = [326, 506, 686, 866];
 const deskRows = [126, 270, 414, 558, 642];
-const screens = ["#80dbc1", "#b4a6e2", "#83bedc", "#91d7ad", "#e0bd84", "#8faadd"];
 export const stations = deskRows.flatMap(y => deskColumns.map(x => ({ x, y }))).map((position, index) => {
   const number = index + 1;
-  return { ...position, number, id: "PC-" + String(number).padStart(2, "0"), screen: screens[index % screens.length] };
+  return { ...position, number, id: "PC-" + String(number).padStart(2, "0") };
 });
 
-export const player = { x: entryCenterX, y: entryCenterY, facing: "east", moving: false, stride: 0, hp: 100, maxHp: 100, armor: 0, maxArmor: 100, radius: 4 };
+export const player = { x: entryCenterX, y: entryRoom.top + 22, facing: "south", moving: false, stride: 0, hp: 100, maxHp: 100, armor: 0, maxArmor: 100, radius: 4 };
 export const noteSpots = [
   [573, 5], [655, 23], [566, 69], [654, 91], [610, -50], [608, 149],
 ].map(([x, offset]) => ({ x, y: breakAreaTop + offset, kind: "note" }));
@@ -234,7 +235,7 @@ function followTarget(position, center, margin, minimum, maximum) {
   return Math.max(minimum, Math.min(maximum, target));
 }
 
-export function createRenderer(canvas, minimap, rules) {
+export function createRenderer(canvas, minimap, rules, systems) {
   const context = canvas.getContext("2d");
   const minimapContext = minimap.getContext("2d");
   const backdrop = document.createElement("canvas");
@@ -242,8 +243,9 @@ export function createRenderer(canvas, minimap, rules) {
   backdrop.height = height;
   const backdropContext = backdrop.getContext("2d");
   backdropContext.translate(-worldLeft, 0);
-  drawOffice(backdropContext);
-  drawEntryRoom(backdropContext, rules);
+  drawOffice(backdropContext, systems);
+  drawEntryRoom(backdropContext);
+  const entryLines = layoutEntryRules(backdropContext, rules);
 
   const camera = { x: 0, y: 0, w: 0, h: 0 };
   let cssWidth = 0;
@@ -258,8 +260,8 @@ export function createRenderer(canvas, minimap, rules) {
       previousZoom = zoom;
       const baseScale = Math.max(2, Math.ceil(Math.max(cssWidth / 490, cssHeight / 460)));
       const scale = baseScale * zoom;
-      camera.w = canvas.width = Math.max(1, Math.round(cssWidth / scale));
-      camera.h = canvas.height = Math.max(1, Math.round(cssHeight / scale));
+      camera.w = Math.max(1, Math.round(cssWidth / scale));
+      camera.h = Math.max(1, Math.round(cssHeight / scale));
       snap = true;
     }
     const deadZone = snap ? 0 : Math.max(0, 1 - zoom);
@@ -302,6 +304,17 @@ export function createRenderer(canvas, minimap, rules) {
     const offsetY = Math.round(Math.cos(time * 59) * shake);
     const left = Math.round(camera.x);
     const top = Math.round(camera.y);
+    const entryVisible = left < passage.right && left + camera.w > worldLeft
+      && top < entryRoom.bottom + 8 && top + camera.h > entryRoom.top - 8;
+    // Keep floor lettering smooth at screen resolution while the room is visible.
+    const density = Math.min(window.devicePixelRatio || 1, 2);
+    const bitmapWidth = entryVisible ? Math.max(camera.w, Math.round(cssWidth * density)) : camera.w;
+    const bitmapHeight = entryVisible ? Math.max(camera.h, Math.round(cssHeight * density)) : camera.h;
+    if (canvas.width !== bitmapWidth) canvas.width = bitmapWidth;
+    if (canvas.height !== bitmapHeight) canvas.height = bitmapHeight;
+    canvas.classList.toggle("entry-view", entryVisible);
+    context.setTransform(bitmapWidth / camera.w, 0, 0, bitmapHeight / camera.h, 0, 0);
+    context.imageSmoothingEnabled = false;
     const weapon = action.armed ? action.weapon : null;
     // Snap to the pixel grid after projecting the player into the camera view.
     const visiblePlayer = {
@@ -319,7 +332,10 @@ export function createRenderer(canvas, minimap, rules) {
     context.save();
     context.translate(-left + offsetX, -top + offsetY);
     context.drawImage(backdrop, worldLeft, 0);
-    if (left < passage.right && left + camera.w > entryRoom.left) drawEntryDoor(context);
+    if (entryVisible) {
+      drawEntryRules(context, entryLines);
+      drawEntryDoor(context);
+    }
     if (action.pending.some(event => event.blast)) {
       context.save();
       context.beginPath();
@@ -332,9 +348,10 @@ export function createRenderer(canvas, minimap, rules) {
     for (const station of stations) {
       if (station.offline) continue;
       const hot = action.pending.some(event => event.station === station && event.phase);
+      const { color } = systems[station.number - 1];
       layers.push({
         depth: station.y + 30,
-        draw: () => drawDesk(context, station, station === nearby, visited.has(station.number), time * 1000, hot),
+        draw: () => drawDesk(context, station, color, station === nearby, visited.has(station.number), time * 1000, hot),
       });
     }
     layers.push({ depth: note.y, draw: () => drawNote(context, note, nearby === note) });
@@ -373,7 +390,7 @@ export function createRenderer(canvas, minimap, rules) {
   return { camera, follow, worldPoint, screenPoint, draw };
 }
 
-function drawEntryRoom(ctx, rules) {
+function drawEntryRoom(ctx) {
   const { left, top, right, bottom } = entryRoom;
   box(ctx, "#53665a", worldLeft, top - 8, right - worldLeft + 8, bottom - top + 16);
   box(ctx, "#2a3d34", left, top, right - left, bottom - top);
@@ -382,33 +399,44 @@ function drawEntryRoom(ctx, rules) {
   box(ctx, "#718779", passage.left, passage.top, passage.right - passage.left, 2);
   box(ctx, "#718779", passage.left, passage.bottom - 2, passage.right - passage.left, 2);
 
-  label(ctx, "ПРАВИЛА", entryCenterX, top + 14, "#e8d5a5");
-  ctx.font = "600 8.5px system-ui, sans-serif";
-  ctx.textBaseline = "top";
-  ctx.fillStyle = "#e0e9ce";
-  const textWidth = 156;
-  const textLeft = entryCenterX - textWidth / 2;
-  let y = top + 28;
-  for (const [index, rule] of rules.entries()) {
-    if (index === 1) y = passage.bottom + 12;
+  box(ctx, "#d0b673", -61, entryDoorY, 31, 2);
+  line(ctx, "#d0b673", -39, entryDoorY - 8, -31, entryDoorY, 2);
+  line(ctx, "#d0b673", -31, entryDoorY, -39, entryDoorY + 8, 2);
+}
+
+function layoutEntryRules(ctx, rules) {
+  ctx.font = entryFont;
+  const lines = [];
+  let y = 0;
+  for (const rule of rules) {
     let line = "";
     for (const word of rule.split(/\s+/)) {
       const next = line ? line + " " + word : word;
-      if (line && ctx.measureText(next).width > textWidth) {
-        ctx.fillText(line, textLeft, y);
+      if (line && ctx.measureText(next).width > entryTextWidth) {
+        lines.push({ text: line, y });
         line = word;
-        y += 10;
+        y += 11;
       } else {
         line = next;
       }
     }
-    ctx.fillText(line, textLeft, y);
-    y += 13;
+    lines.push({ text: line, y });
+    y += 14;
   }
+  const spacing = Math.min(1, (passage.top - entryTextY - 10) / y);
+  return lines.map(({ text, y }) => ({ text, y: entryTextY + y * spacing }));
+}
 
-  box(ctx, "#d0b673", -61, entryCenterY, 31, 2);
-  line(ctx, "#d0b673", -39, entryCenterY - 8, -31, entryCenterY, 2);
-  line(ctx, "#d0b673", -31, entryCenterY, -39, entryCenterY + 8, 2);
+function drawEntryRules(ctx, lines) {
+  ctx.textBaseline = "top";
+  ctx.textAlign = "center";
+  ctx.font = "700 14px system-ui, sans-serif";
+  ctx.fillStyle = "#e8d5a5";
+  ctx.fillText("Правила", entryCenterX, entryRoom.top + 36);
+  ctx.textAlign = "left";
+  ctx.font = entryFont;
+  ctx.fillStyle = "#e0e9ce";
+  for (const { text, y } of lines) ctx.fillText(text, entryCenterX - entryTextWidth / 2, y);
 }
 
 function drawEntryDoor(ctx) {
@@ -420,12 +448,16 @@ function drawEntryDoor(ctx) {
   if (!opened) {
     box(ctx, "#1a2822", left, top + 4, right - left, bottom - top - 8);
     box(ctx, "#738379", left + 2, top + 5, right - left - 4, bottom - top - 10);
-    box(ctx, "#283a31", left + 1, entryCenterY - 1, right - left - 2, 2);
+    box(ctx, "#283a31", left + 1, entryDoorY - 1, right - left - 2, 2);
   }
   box(ctx, color, right - 4, top - 1, 4, 3);
-  const message = opened ? "В ОСНОВНОЙ ЗАЛ" : entrancePhase === "locked" ? "ЗАПЕРТО"
-    : "ВЫХОД ЧЕРЕЗ " + Math.ceil((entranceDelay - entranceTime) / 1000) + " С";
-  label(ctx, message, entryCenterX, entryCenterY + 13, color);
+  const message = opened ? "В основной зал" : entrancePhase === "locked" ? "Заперто"
+    : "Выход через " + Math.ceil((entranceDelay - entranceTime) / 1000) + " с";
+  ctx.textBaseline = "top";
+  ctx.textAlign = "center";
+  ctx.font = "700 10px system-ui, sans-serif";
+  ctx.fillStyle = color;
+  ctx.fillText(message, entryCenterX, entryDoorY + 7);
 }
 
 function drawMinimap(ctx, mapWidth, mapHeight, camera) {
@@ -457,7 +489,7 @@ function drawMinimap(ctx, mapWidth, mapHeight, camera) {
   box(ctx, "#a9ffc0", x - 2, y - 2, 5, 5);
 }
 
-function drawOffice(ctx) {
+function drawOffice(ctx, systems) {
   const { x: tileLeft, y: floorTop, tileWidth, tileHeight } = floorGrid;
   const floorBottom = height - 26;
   box(ctx, "#101915", 0, 0, width, height);
@@ -513,7 +545,7 @@ function drawOffice(ctx) {
   for (const x of [300, 674]) {
     drawZone(ctx, x, breakAreaTop, 246, 126, "#75744c33", "#92996a75");
   }
-  for (const station of stations) drawStationZone(ctx, station);
+  for (const station of stations) drawStationZone(ctx, station, systems[station.number - 1].color);
 
   const aisleStart = 78;
   const aisleEnd = door.y - 42;
@@ -573,30 +605,31 @@ function drawZone(ctx, x, y, w, h, shade, trim) {
   box(ctx, trim, x + w - 2, y + 2, 2, h - 4);
 }
 
-function drawStationZone(ctx, { x, y, screen }) {
-  const left = x - 42;
-  const top = y - 24;
+function drawStationZone(ctx, { x, y }, color) {
   const width = 112;
-  const height = 83;
+  const height = 78;
+  const centerY = y + 9;
+  const left = x - width / 2;
+  const top = centerY - height / 2;
   const right = left + width - 1;
   const bottom = top + height - 1;
-  box(ctx, screen + "19", left, top, width, height);
-  const light = ctx.createRadialGradient(x, y, 2, x, y, 59);
-  light.addColorStop(0, screen + "2b");
-  light.addColorStop(1, screen + "00");
+  box(ctx, color + "66", left, top, width, height);
+  const light = ctx.createRadialGradient(x, centerY, 2, x, centerY, 59);
+  light.addColorStop(0, color + "30");
+  light.addColorStop(1, color + "00");
   box(ctx, light, left, top, width, height);
-  const edge = screen + "60";
+  const edge = color + "a8";
   box(ctx, edge, left, top, width, 1);
   box(ctx, edge, left, bottom, width, 1);
   box(ctx, edge, left, top + 1, 1, height - 2);
   box(ctx, edge, right, top + 1, 1, height - 2);
-  const corner = screen + "9b";
+  const corner = color + "d0";
   for (const edgeY of [top, bottom]) {
     box(ctx, corner, left, edgeY, 7, 1);
     box(ctx, corner, right - 6, edgeY, 7, 1);
   }
 }
-function drawDesk(ctx, { number, id, x, y, screen }, near, discovered, time, hot) {
+function drawDesk(ctx, { number, id, x, y }, color, near, discovered, time, hot) {
   box(ctx, "#13261db0", x - 33, y + 10, 70, 21);
   box(ctx, "#142820", x - 32, y + 14, 6, 12);
   box(ctx, "#405b4e", x - 31, y + 16, 3, 9);
@@ -615,7 +648,7 @@ function drawDesk(ctx, { number, id, x, y, screen }, near, discovered, time, hot
   box(ctx, "#283e34", x - 14, y + 6, 30, 5);
   box(ctx, "#1b2b23", x - 16, y - 15, 32, 23);
   const casing = hot ? "#bc443e" : near ? "#9ebaaa" : "#6a8b7e";
-  const phosphor = hot ? "#ffb3a0" : screen;
+  const phosphor = hot ? "#ffb3a0" : color;
   box(ctx, casing, x - 15, y - 16, 30, 20);
   box(ctx, hot ? "#793230" : "#3d5a4f", x - 15, y + 2, 30, 5);
   box(ctx, hot ? "#f98d77" : "#a0b4a8", x - 13, y - 15, 25, 1);

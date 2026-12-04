@@ -1,5 +1,5 @@
 import { createAction } from "./action.js";
-import { createAchievements } from "./achievements.js";
+import { createAchievements, resetProgress } from "./achievements.js";
 import { createJoystick } from "./joystick.js";
 import { createRenderer, entrancePhase, movePlayer, nearestInteraction, noteSpots, player, stations, updateEntrance } from "./room.js";
 import { createShop } from "./shop.js";
@@ -32,22 +32,26 @@ const health = byId("health");
 const armor = byId("armor");
 const coins = byId("coins");
 const tokens = byId("tokens");
-const death = byId("death");
+const deathDialog = byId("death");
+const restartCountdown = byId("restart-countdown");
+const restartButton = byId("restart-run");
 const weaponSlots = byId("weapon-slots");
 const allyTimers = byId("ally-timers");
 const eventNotices = byId("event-notices");
+const pickupNotices = byId("pickup-notices");
 const activeNotices = [];
+const activePickups = [];
 const note = noteSpots[Math.floor(Math.random() * noteSpots.length)];
 const systems = shuffleSystems();
 
 const rules = Array.from(byId("floor-rules").querySelectorAll("p"), paragraph => paragraph.textContent);
-const renderer = createRenderer(canvas, byId("minimap"), rules);
+const renderer = createRenderer(canvas, byId("minimap"), rules, systems);
 const moveStick = createJoystick(canvas, byId("move-joystick"), "left");
 const aimStick = createJoystick(canvas, byId("aim-joystick"), "right");
 const achievementTasks = tasks.filter(task => task.achievement);
 const finaleTasks = achievementTasks.filter(task => task.finale !== false);
 const achievements = createAchievements([...achievementTasks, finaleAchievement], () => canvas.focus({ preventScroll: true }));
-const action = createAction(showNotice, () => achievements.unlock(finaleAchievement));
+const action = createAction(showNotice, () => achievements.unlock(finaleAchievement), showPickup);
 const shop = createShop(action, player, () => canvas.focus({ preventScroll: true }));
 action.state.medal = achievements.has(finaleAchievement.event);
 function completeTask(task, station, event = task.event) {
@@ -119,6 +123,14 @@ function showNotice(message, warning = false) {
   element.classList.toggle("warning", warning);
   eventNotices.append(element);
   activeNotices.push({ element, expires: action.state.time + 4.5 });
+}
+
+function showPickup(message) {
+  const element = document.createElement("p");
+  element.textContent = message;
+  pickupNotices.append(element);
+  activePickups.push({ element, expires: action.state.time + 2.6 });
+  if (activePickups.length > 3) activePickups.shift().element.remove();
 }
 
 function commandSequence(task) {
@@ -194,9 +206,10 @@ let pointer;
 let shootingPointer;
 let shotRequest;
 let interactionKeyHeld = false;
+let restartAt;
 
 function gamePaused() {
-  return terminal.isOpen || desktop.isOpen || noteDialog.open || achievements.isOpen || shop.isOpen;
+  return terminal.isOpen || desktop.isOpen || noteDialog.open || achievements.isOpen || shop.isOpen || deathDialog.open;
 }
 
 function showsDesktop(station) {
@@ -245,6 +258,7 @@ function closeNote() {
 }
 
 function toggleAchievements(pause = false) {
+  if (action.state.dead) return;
   if (!achievements.isOpen) resetInput();
   achievements.toggle(pause);
 }
@@ -256,6 +270,26 @@ function resetInput() {
   stopShooting();
   shotRequest = undefined;
   interactionKeyHeld = false;
+}
+
+function updateDeathDialog(time) {
+  if (!deathDialog.open) {
+    restartAt = time + 5000;
+    resetInput();
+    deathDialog.showModal();
+  }
+  if (restartCountdown.hidden) return;
+
+  const seconds = Math.ceil((restartAt - time) / 1000);
+  if (seconds > 0) {
+    const message = "Начать с начала можно через " + seconds + " с.";
+    if (restartCountdown.textContent !== message) restartCountdown.textContent = message;
+  } else {
+    restartCountdown.hidden = true;
+    restartButton.hidden = false;
+    restartButton.disabled = false;
+    restartButton.focus({ preventScroll: true });
+  }
 }
 
 function updateInteraction(paused) {
@@ -328,12 +362,19 @@ document.addEventListener("fullscreenchange", () => {
 });
 byId("open-pause").addEventListener("click", () => toggleAchievements(true));
 byId("close-note").addEventListener("click", closeNote);
+deathDialog.addEventListener("cancel", event => event.preventDefault());
+restartButton.addEventListener("click", () => {
+  if (restartButton.disabled) return;
+  restartButton.disabled = true;
+  resetProgress();
+});
 noteDialog.addEventListener("cancel", event => {
   event.preventDefault();
   closeNote();
 });
 
 window.addEventListener("keydown", event => {
+  if (deathDialog.open) return;
   if (event.key === "Escape" && document.fullscreenElement) return;
   if (event.key === "Escape" && event.repeat) {
     event.preventDefault();
@@ -343,12 +384,18 @@ window.addEventListener("keydown", event => {
     event.preventDefault();
     return;
   }
-  if (terminal.isOpen) {
-    terminal.handleKey(event);
+  const workstation = terminal.isOpen ? terminal : desktop.isOpen ? desktop : undefined;
+  if (workstation) {
+    if (event.code === "KeyE" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      if (!event.repeat) workstation.close();
+    } else if (workstation === terminal) {
+      terminal.handleKey(event);
+    }
     return;
   }
   if (event.altKey || event.ctrlKey || event.metaKey) return;
-  if (shop.isOpen || desktop.isOpen) return;
+  if (shop.isOpen) return;
   if (noteDialog.open) {
     if (event.code === "KeyE") {
       event.preventDefault();
@@ -509,22 +556,18 @@ function frame(time) {
   movePlayer(canMove ? dx : 0, canMove ? dy : 0, elapsed);
   if (!paused) {
     const entranceEvent = updateEntrance(frameDuration);
-    if (entranceEvent === "open") showNotice("Дверь справа открылась. Пройдите в основной зал.");
+    if (entranceEvent === "open") showNotice("Дверь внизу справа открылась. Пройдите в основной зал.");
     else if (entranceEvent === "locked") showNotice("Дверь за вами заперлась.");
   }
   renderer.follow(elapsed, false, zoom);
   const touchFiring = updateAim();
-  const respawned = !paused && action.update(elapsed, shootingPointer !== undefined, Boolean(shotRequest) || touchFiring, frameElapsed);
+  if (!paused) action.update(elapsed, shootingPointer !== undefined, Boolean(shotRequest) || touchFiring, frameElapsed);
   shotRequest = undefined;
   if (!action.state.armed) {
     stopShooting();
     aimStick.reset();
   }
-  if (action.state.dead) moveStick.reset();
-  if (respawned) {
-    resetInput();
-    renderer.follow(elapsed, true, zoom);
-  }
+  if (action.state.dead) updateDeathDialog(time);
   moveStick.draw();
   aimStick.draw();
   updateInteraction(paused);
@@ -532,12 +575,11 @@ function frame(time) {
   if (armor.value !== String(player.armor)) armor.value = String(player.armor);
   if (coins.value !== String(action.state.coins)) coins.value = String(action.state.coins);
   if (tokens.value !== String(action.state.tokens)) tokens.value = String(action.state.tokens);
-  if (death.hidden === action.state.dead) death.hidden = !action.state.dead;
   while (activeNotices[0]?.expires <= action.state.time) activeNotices.shift().element.remove();
-  canvas.classList.toggle("armed", action.state.armed);
+  while (activePickups[0]?.expires <= action.state.time) activePickups.shift().element.remove();
   if (!action.state.medal && !action.state.celebration) {
     if (achievements.has(finaleAchievement.event)) action.state.medal = true;
-    else if (!paused && entrancePhase === "locked" && finaleTasks.every(task => achievements.has(task.event))) action.startCelebration();
+    else if (!paused && !action.state.dead && entrancePhase === "locked" && finaleTasks.every(task => achievements.has(task.event))) action.startCelebration();
   }
   updateWeaponSlots();
   updateAllyTimers();

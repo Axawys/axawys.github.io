@@ -47,6 +47,18 @@ function save(event) {
   }
 }
 
+export function resetProgress() {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(storagePrefix)) localStorage.removeItem(key);
+    }
+    localStorage.setItem(resetStorageKey, String(Date.now()));
+  } catch {
+    // Reloading also resets progress when storage is unavailable.
+  }
+  window.location.reload();
+}
+
 export function createAchievements(tasks, restoreFocus) {
   const dialog = document.getElementById("achievements");
   const heading = document.getElementById("achievement-title");
@@ -139,17 +151,7 @@ export function createAchievements(tasks, restoreFocus) {
 
   closeButton.addEventListener("click", close);
   document.getElementById("reset-progress").addEventListener("click", () => resetDialog.showModal());
-  document.getElementById("confirm-reset-progress").addEventListener("click", () => {
-    try {
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith(storagePrefix)) localStorage.removeItem(key);
-      }
-      localStorage.setItem(resetStorageKey, String(Date.now()));
-    } catch {
-      // Reloading still clears progress made in this session if storage is unavailable.
-    }
-    window.location.reload();
-  });
+  document.getElementById("confirm-reset-progress").addEventListener("click", resetProgress);
   dialog.addEventListener("cancel", event => {
     event.preventDefault();
     close();
