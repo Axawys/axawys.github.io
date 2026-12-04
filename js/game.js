@@ -20,6 +20,7 @@ const noteList = byId("tasks");
 const hintPanel = byId("station-hint");
 const hintCommands = byId("hint-command");
 const hintCopyStatus = byId("hint-copy-status");
+let copiedCommand;
 const health = byId("health");
 const armor = byId("armor");
 const coins = byId("coins");
@@ -55,6 +56,7 @@ function completeTask(task, station, event = task.event) {
   return true;
 }
 const terminal = createTerminal(stations, systems, {
+  getCopiedCommand: () => copiedCommand,
   opsec: action.opsec,
   onMaintenance: completeTask,
 });
@@ -150,24 +152,22 @@ function hintCommand(text) {
   copy.textContent = "Скопировать";
   copy.setAttribute("aria-label", "Скопировать команду " + text);
   copy.addEventListener("click", async () => {
-    let copied;
+    copiedCommand = text;
+    copy.textContent = "Скопировано";
+    hintCopyStatus.textContent = "Скопировано: " + text;
     try {
       await navigator.clipboard.writeText(text);
-      copied = true;
     } catch {
       const selection = window.getSelection();
-      if (selection) {
+      if (selection && copy.isConnected) {
         const range = document.createRange();
         range.selectNodeContents(command);
         selection.removeAllRanges();
         selection.addRange(range);
-        copied = document.execCommand("copy");
-        if (copied) selection.removeAllRanges();
+        document.execCommand("copy");
+        selection.removeAllRanges();
       }
     }
-    if (!copy.isConnected) return;
-    copy.textContent = copied ? "Скопировано" : "Выделено";
-    hintCopyStatus.textContent = copied ? "Скопировано: " + text : "Команда выделена для ручного копирования.";
   });
   row.append(command, copy);
   return row;

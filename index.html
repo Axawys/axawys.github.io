@@ -129,17 +129,14 @@
       <div class="monitor-bezel">
         <div class="terminal-screen" id="terminal-screen">
           <div id="terminal-output" role="log" aria-label="Вывод терминала"></div>
-          <form class="terminal-form" id="terminal-form" autocomplete="off">
-            <label for="command" id="prompt"></label>
-            <input id="command" name="command" type="text" inputmode="text" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Команда Linux" autofocus maxlength="160">
-            <button type="submit" class="send-command" aria-label="Выполнить команду" title="Выполнить команду">↵</button>
-          </form>
+          <p class="terminal-prompt" id="prompt"></p>
         </div>
       </div>
       <footer class="monitor-footer">
         <div class="terminal-actions">
-          <button type="button" id="run-fastfetch"><code>fastfetch</code></button>
-          <button type="button" id="clear-terminal">Очистить <kbd aria-hidden="true">Ctrl+L</kbd></button>
+          <button type="button" id="run-fastfetch" autofocus><code>fastfetch</code></button>
+          <button type="button" id="paste-command">Вставить</button>
+          <button type="button" id="clear-terminal">Очистить</button>
         </div>
         <div class="vents" aria-hidden="true"></div>
       </footer>

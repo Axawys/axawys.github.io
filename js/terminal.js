@@ -4,19 +4,19 @@ import { tasks } from "./tasks.js";
 const byId = id => document.getElementById(id);
 const fetchTask = tasks.find(task => task.command === "fastfetch" && task.repeats);
 
-export function createTerminal(stations, systems, { onMaintenance, opsec }) {
+export function createTerminal(stations, systems, { getCopiedCommand, onMaintenance, opsec }) {
   const dialog = byId("computer");
   const terminal = byId("terminal-screen");
   const output = byId("terminal-output");
-  const form = byId("terminal-form");
-  const input = byId("command");
   const promptLabel = byId("prompt");
   const leaveButton = byId("leave");
   const clearButton = byId("clear-terminal");
   const fastfetchButton = byId("run-fastfetch");
+  const pasteButton = byId("paste-command");
   const visited = new Set();
   let active;
   let selection;
+  let pendingPaste;
   let fetchRuns = 0;
 
   const sessions = stations.map((station, index) => {
@@ -24,10 +24,8 @@ export function createTerminal(stations, systems, { onMaintenance, opsec }) {
     const id = station.id;
     const intro = document.createElement("p");
     intro.className = "terminal-intro";
-    const command = document.createElement("code");
-    command.textContent = "fastfetch";
-    intro.append("Введите ", command, ", чтобы посмотреть сведения о системе.");
-    return { id, system, station, lines: [intro], history: [], cursor: 0, draft: "", root: false };
+    intro.textContent = "Для задания скопируйте команду из записки у ПК и нажмите «Вставить».";
+    return { id, system, station, lines: [intro], root: false };
   });
 
   function prompt() {
@@ -35,33 +33,32 @@ export function createTerminal(stations, systems, { onMaintenance, opsec }) {
     return active.root ? "root@" + hostname + ":~#" : "operator@" + hostname + ":~$";
   }
 
-  function focus() {
-    input.focus({ preventScroll: true });
+  function scrollToBottom() {
     terminal.scrollTop = terminal.scrollHeight;
   }
 
-  function setInputAvailable(available) {
-    form.hidden = !available;
+  function setCommandsAvailable(available) {
+    if (!available) pendingPaste = undefined;
+    promptLabel.hidden = !available;
     fastfetchButton.disabled = !available;
+    pasteButton.disabled = !available;
   }
 
   function open(station) {
     if (active || station.offline || station.busy) return;
     active = sessions[station.number - 1];
-    active.cursor = active.history.length;
-    active.draft = "";
-    input.value = "";
-    setInputAvailable(true);
+    setCommandsAvailable(true);
     clearButton.disabled = false;
     byId("computer-name").textContent = active.id;
     promptLabel.textContent = prompt();
     output.replaceChildren(...active.lines);
     dialog.showModal();
-    focus();
+    scrollToBottom();
   }
 
   function close() {
     if (!active) return;
+    pendingPaste = undefined;
     clearSelection();
     active = undefined;
     dialog.close();
@@ -89,10 +86,12 @@ export function createTerminal(stations, systems, { onMaintenance, opsec }) {
 
   function clear() {
     if (active.station.offline) return;
+    pendingPaste = undefined;
     clearSelection();
+    setCommandsAvailable(true);
     active.lines.length = 0;
     output.replaceChildren();
-    focus();
+    scrollToBottom();
   }
 
   function complete(task, option, closeTerminal = true) {
@@ -100,10 +99,10 @@ export function createTerminal(stations, systems, { onMaintenance, opsec }) {
     if (closeTerminal) {
       close();
     } else {
-      setInputAvailable(false);
+      setCommandsAvailable(false);
       clearButton.disabled = true;
       leaveButton.focus({ preventScroll: true });
-      terminal.scrollTop = terminal.scrollHeight;
+      scrollToBottom();
     }
     return true;
   }
@@ -112,7 +111,6 @@ export function createTerminal(stations, systems, { onMaintenance, opsec }) {
     if (!selection) return;
     selection.group.remove();
     selection = undefined;
-    setInputAvailable(true);
   }
 
   function runOpsec(task) {
@@ -139,14 +137,18 @@ export function createTerminal(stations, systems, { onMaintenance, opsec }) {
         if (!opsec.convert(robot)) return;
         clearSelection();
         print(robot.name + " теперь на вашей стороне.");
-        if (!complete(task, task, false)) focus();
+        if (!complete(task, task, false)) {
+          setCommandsAvailable(true);
+          pasteButton.focus({ preventScroll: true });
+          scrollToBottom();
+        }
       });
       return button;
     });
     list.append(...buttons);
     group.append(instructions, list);
     selection = { group, buttons };
-    setInputAvailable(false);
+    setCommandsAvailable(false);
     output.append(group);
     buttons[0].focus();
   }
@@ -170,20 +172,6 @@ export function createTerminal(stations, systems, { onMaintenance, opsec }) {
   function execute(command) {
     if (selection || active.station.offline) return;
     const text = command.trim();
-    input.value = "";
-    if (!text) {
-      print("", prompt());
-      focus();
-      return;
-    }
-
-    if (active.history.at(-1) !== text) {
-      active.history.push(text);
-      if (active.history.length > 80) active.history.shift();
-    }
-    active.cursor = active.history.length;
-    active.draft = "";
-
     const normalized = text.replace(/\s+/g, " ");
     if (normalized === "clear") {
       clear();
@@ -230,45 +218,58 @@ export function createTerminal(stations, systems, { onMaintenance, opsec }) {
       default:
         if (!maintenance(normalized)) print("bash: " + normalized.split(" ", 1)[0] + ": command not found");
     }
-    if (active && !selection && !active.station.offline) focus();
+    if (active && !selection && !active.station.offline) scrollToBottom();
+  }
+
+  async function paste() {
+    const copied = getCopiedCommand();
+    if (copied) {
+      execute(copied);
+      return;
+    }
+
+    const request = {};
+    pendingPaste = request;
+    pasteButton.disabled = true;
+    let text;
+    try {
+      text = (await navigator.clipboard?.readText())?.trim();
+    } catch {
+      text = "";
+    }
+    if (pendingPaste !== request) return;
+    pendingPaste = undefined;
+    pasteButton.disabled = false;
+    if (text && text.length <= 160) {
+      execute(text);
+    } else {
+      print(text ? "Команда слишком длинная." : "Скопируйте команду из записки у ПК и нажмите «Вставить».");
+      scrollToBottom();
+    }
   }
 
   function handleKey(event) {
-    if (active.station.offline) return;
-    if (event.ctrlKey && event.code === "KeyL") {
-      event.preventDefault();
-      clear();
-    } else if (selection && ["ArrowUp", "ArrowDown"].includes(event.code)) {
+    if (!selection || active.station.offline) return;
+    if (["ArrowUp", "ArrowDown"].includes(event.code)) {
       event.preventDefault();
       const { buttons } = selection;
       const current = buttons.indexOf(document.activeElement);
       const direction = event.code === "ArrowUp" ? -1 : 1;
       const next = current < 0 ? 0 : (current + direction + buttons.length) % buttons.length;
       buttons[next].focus();
-    } else if (selection && event.code === "Enter" && selection.buttons.includes(event.target)) {
+    } else if (event.code === "Enter" && selection.buttons.includes(event.target)) {
       event.preventDefault();
       if (!event.repeat) event.target.click();
-    } else if (event.target === input && ["ArrowUp", "ArrowDown"].includes(event.code)) {
-      event.preventDefault();
-      const { history, cursor } = active;
-      if (cursor === history.length) active.draft = input.value;
-      const direction = event.code === "ArrowUp" ? -1 : 1;
-      active.cursor = Math.max(0, Math.min(history.length, cursor + direction));
-      input.value = active.cursor === history.length ? active.draft : history[active.cursor];
-      input.setSelectionRange(input.value.length, input.value.length);
     }
   }
 
   leaveButton.addEventListener("click", close);
   clearButton.addEventListener("click", clear);
   fastfetchButton.addEventListener("click", () => execute("fastfetch"));
+  pasteButton.addEventListener("click", paste);
   dialog.addEventListener("cancel", event => {
     event.preventDefault();
     close();
-  });
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    execute(input.value);
   });
 
   return { open, handleKey, visited, get isOpen() { return Boolean(active); } };
